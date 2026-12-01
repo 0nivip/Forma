@@ -1,0 +1,15 @@
+name: Idea
+description: A format, a feature, a better translation
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: English or Russian is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you with?

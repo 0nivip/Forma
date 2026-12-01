@@ -17,6 +17,7 @@ from fileconverter.core.errors import (
     UnsupportedConversionError,
     UnsupportedFormatError,
 )
+from fileconverter.gui.i18n import translate_message
 from fileconverter.services.jobs import Job, JobState
 
 MAX_TOOLTIP_PATHS = 20
@@ -179,7 +180,7 @@ class JobTableModel(QAbstractTableModel):
     def details_text(self, job: Job) -> str:
         result = job.result
         if job.state is JobState.UNSUPPORTED:
-            return job.problem
+            return translate_message(job.problem)
         if job.state is JobState.SUCCEEDED and result and result.output_path:
             outputs = result.output_paths
             if len(outputs) == 1:
@@ -192,10 +193,12 @@ class JobTableModel(QAbstractTableModel):
                 ]
             if job.cancel_requested:
                 parts.append(self.tr("The file was already saved when cancellation was requested."))
-            return " — ".join([*parts, *result.warnings])
+            if job.note:
+                parts.append(job.note)
+            return " — ".join([*parts, *map(translate_message, result.warnings)])
         if job.state is JobState.FAILED and result and result.error:
             # Library messages often lack a final period; add one so the hint reads separately.
-            message = str(result.error).rstrip(". ")
+            message = translate_message(str(result.error)).rstrip(". ")
             return f"{message}. {self._error_hint(result.error)}"
         if job.state is JobState.CANCELLING:
             return self.tr("Stopping at the next safe point…")
@@ -223,7 +226,7 @@ class JobTableModel(QAbstractTableModel):
             return self.tr("Check the conversion settings.")
         if isinstance(error, OutputError):
             return self.tr("Check that the output folder exists, is writable and has free space.")
-        return self.tr("This is probably a bug in FileConverter.")
+        return self.tr("This is probably a bug in Forma.")
 
     def _status_icon(self, job: Job) -> QIcon | None:
         icon = None

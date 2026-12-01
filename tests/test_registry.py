@@ -12,6 +12,7 @@ from fileconverter.core.registry import FormatRegistry
 from helpers import make_image
 
 IMAGE_IDS = ["png", "jpeg", "webp", "avif", "gif", "bmp", "tiff", "ico"]
+IMAGE_IDS += ["jp2", "tga", "qoi", "dds", "pcx", "ppm", "icns", "sgi"]
 
 
 def test_every_image_format_converts_to_every_other(registry):

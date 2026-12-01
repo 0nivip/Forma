@@ -45,7 +45,7 @@ def close_to(actual, expected, tolerance=40):
 def test_pdf_is_detected(registry, tmp_path):
     source = write_pdf(tmp_path / "doc.pdf", [(100, 100, RED)])
     assert registry.detect_format(source).id == "pdf"
-    assert {f.id for f in registry.targets_for("pdf")} == {"png", "jpeg"}
+    assert {f.id for f in registry.targets_for("pdf")} == {"png", "jpeg", "webp", "txt", "pdf"}
 
 
 def test_multi_page_pdf_gives_one_png_per_page_in_order(registry, tmp_path):

@@ -89,13 +89,16 @@ def test_media_extension_alone_is_not_trusted(registry, tmp_path):
 def test_video_sources_offer_video_and_audio_targets():
     registry = build_registry(fake_tools())
     targets = [fmt.id for fmt in registry.targets_for("mp4")]
-    assert targets == ["mkv", "webm", "mov", "avi", *AUDIO_IDS]  # video first, no MP4 itself
+    families = [registry.get_format(target).family.value for target in targets]
+    assert families == sorted(families, reverse=True)  # video first
+    assert "mp4" not in targets
+    assert {"mkv", "webm", "mov", "avi", "m4v", *AUDIO_IDS, "mka"} == set(targets)
 
 
 def test_audio_sources_offer_audio_targets_only():
     registry = build_registry(fake_tools())
     assert [fmt.id for fmt in registry.targets_for("flac")] == [
-        "mp3", "wav", "aac", "m4a", "ogg", "opus"
+        "mp3", "wav", "aac", "m4a", "ogg", "opus", "mka"
     ]  # fmt: skip
 
 
@@ -110,6 +113,7 @@ def test_image_routes_are_unchanged_by_media_support():
         "tiff",
         "ico",
         "pdf",
+        *("jp2", "tga", "qoi", "dds", "pcx", "ppm", "icns", "sgi"),
     }
 
 

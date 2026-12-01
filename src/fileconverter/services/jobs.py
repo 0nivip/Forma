@@ -66,6 +66,7 @@ class Job:
     options: dict[str, OptionValue] = field(default_factory=dict)  # only values the user set
     # Further files combined with `source` into one output (e.g. images into one PDF).
     extra_sources: tuple[Path, ...] = ()
+    note: str = ""  # what happened to the original afterwards
     attempt: int = 1  # 2, 3, ... for retries of a failed job
     retried: bool = False  # a newer attempt of this failed job exists; it cannot be retried again
 

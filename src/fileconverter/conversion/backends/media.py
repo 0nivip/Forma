@@ -23,7 +23,7 @@ from fileconverter.core.errors import (
     UnsupportedConversionError,
 )
 from fileconverter.core.formats import AUDIO_FORMATS, VIDEO_FORMATS, FormatFamily
-from fileconverter.core.models import Route
+from fileconverter.core.models import ChoiceOption, OptionValue, Route
 from fileconverter.core.registry import FormatRegistry
 from fileconverter.infrastructure import ffmpeg
 from fileconverter.infrastructure.ffmpeg import FFmpegTools, MediaInfo
@@ -57,6 +57,15 @@ H264 = Encoder(
     "H.264",
     ("-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p"),
 )
+# Part of Windows; the only good H.264 encoder that LGPL builds of FFmpeg have.
+H264_MF = Encoder(
+    "h264_mf",
+    "H.264",
+    ("-c:v", "h264_mf", "-rate_control", "quality", "-quality", "75", "-pix_fmt", "yuv420p"),
+)
+WMV2 = Encoder("wmv2", "WMV 8", ("-c:v", "wmv2", "-q:v", "4", "-pix_fmt", "yuv420p"))
+MPEG2 = Encoder("mpeg2video", "MPEG-2", ("-c:v", "mpeg2video", "-q:v", "4", "-pix_fmt", "yuv420p"))
+FLV1 = Encoder("flv", "Sorenson H.263", ("-c:v", "flv", "-q:v", "4", "-pix_fmt", "yuv420p"))
 MPEG4 = Encoder("mpeg4", "MPEG-4 Part 2", ("-c:v", "mpeg4", "-q:v", "3", "-pix_fmt", "yuv420p"))
 VP9 = Encoder(
     "libvpx-vp9",
@@ -74,15 +83,25 @@ FLAC = Encoder("flac", "FLAC", ("-c:a", "flac"))
 PCM = Encoder("pcm_s16le", "PCM 16-bit", ("-c:a", "pcm_s16le"))
 AC3 = Encoder("ac3", "AC-3", ("-c:a", "ac3", "-b:a", "192k"))
 
+WMA2 = Encoder("wmav2", "WMA 2", ("-c:a", "wmav2", "-b:a", "192k"))
+MP2 = Encoder("mp2", "MP2", ("-c:a", "mp2", "-b:a", "192k", "-ar", "48000"))
+PCM_BE = Encoder("pcm_s16be", "PCM 16-bit", ("-c:a", "pcm_s16be"))
+
 FASTSTART = ("-movflags", "+faststart")  # index at the start: playback before full download
 
 PROFILES: dict[str, TargetProfile] = {
     # video containers
-    "mp4": TargetProfile("mp4", (H264, MPEG4), (AAC,), FASTSTART),
-    "mkv": TargetProfile("matroska", (H264, VP9, MPEG4), (AAC, OPUS, VORBIS, FLAC)),
+    "mp4": TargetProfile("mp4", (H264, H264_MF, MPEG4), (AAC,), FASTSTART),
+    "mkv": TargetProfile("matroska", (H264, H264_MF, VP9, MPEG4), (AAC, OPUS, VORBIS, FLAC)),
     "webm": TargetProfile("webm", (VP9, VP8), (OPUS, VORBIS)),  # WebM allows only these
-    "mov": TargetProfile("mov", (H264, MPEG4), (AAC,), FASTSTART),
+    "mov": TargetProfile("mov", (H264, H264_MF, MPEG4), (AAC,), FASTSTART),
     "avi": TargetProfile("avi", (MPEG4,), (MP3, AC3)),
+    "m4v": TargetProfile("ipod", (H264, H264_MF, MPEG4), (AAC,), FASTSTART),
+    "wmv": TargetProfile("asf", (WMV2,), (WMA2,)),
+    "flv": TargetProfile("flv", (H264, H264_MF, FLV1), (AAC,)),
+    "mpg": TargetProfile("mpeg", (MPEG2,), (MP2,), ("-maxrate", "8M", "-bufsize", "2M")),
+    "ts": TargetProfile("mpegts", (H264, H264_MF, MPEG2), (AAC, MP2)),
+    "3gp": TargetProfile("3gp", (H264, H264_MF, MPEG4), (AAC,)),
     # audio
     "mp3": TargetProfile("mp3", (), (MP3,)),
     "wav": TargetProfile("wav", (), (PCM,)),
@@ -91,6 +110,10 @@ PROFILES: dict[str, TargetProfile] = {
     "m4a": TargetProfile("ipod", (), (AAC,), FASTSTART),  # "ipod" = FFmpeg's M4A muxer
     "ogg": TargetProfile("ogg", (), (VORBIS, OPUS)),
     "opus": TargetProfile("opus", (), (OPUS,)),
+    "wma": TargetProfile("asf", (), (WMA2,)),
+    "aiff": TargetProfile("aiff", (), (PCM_BE,)),
+    "ac3": TargetProfile("ac3", (), (AC3,)),
+    "mka": TargetProfile("matroska", (), (AAC, OPUS, VORBIS, FLAC)),
 }
 
 # Without these FFmpeg copies global tags (title, artist, GPS location, creation time),
@@ -101,7 +124,35 @@ STRIP_METADATA = ("-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters
 # Video must have even width and height for yuv420p; round odd sizes down by one pixel.
 EVEN_SIZE_FILTER = ("-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2")
 
+SIZE_OPTION = ChoiceOption(
+    "size",
+    "Picture height",
+    (("keep", "Keep"), ("1080", "1080p"), ("720", "720p"), ("480", "480p"), ("360", "360p")),
+    default="keep",
+    help="Larger videos are scaled down to this height; smaller ones are not enlarged.",
+)
+SOUND_OPTION = ChoiceOption(
+    "sound", "Sound", (("keep", "Keep"), ("none", "Remove")), default="keep"
+)
+BITRATE_OPTION = ChoiceOption(
+    "bitrate",
+    "Sound quality",
+    (("auto", "Standard"), ("320", "320 kbit/s"), ("256", "256 kbit/s"), ("192", "192 kbit/s"))
+    + (("128", "128 kbit/s"), ("96", "96 kbit/s"), ("64", "64 kbit/s")),
+    default="auto",
+)
+GIF_SIZE_OPTION = ChoiceOption(
+    "width", "Width", (("480", "480"), ("320", "320"), ("640", "640"), ("800", "800")), "480"
+)
+GIF_FPS_OPTION = ChoiceOption(
+    "fps", "Frames per second", (("12", "12"), ("8", "8"), ("20", "20")), "12"
+)
+GIF_MAX_SECONDS = 60
+NOTE_GIF = "An animation without sound; only the first 60 seconds."
+BITRATE_TARGETS = {"mp3", "aac", "m4a", "ogg", "opus", "wma", "ac3", "mka"}
+
 LOSSY_TARGETS = {"mp3", "aac", "m4a", "ogg", "opus", "mp4", "mkv", "webm", "mov", "avi"}
+LOSSY_TARGETS |= {"wma", "ac3", "mka", "m4v", "wmv", "flv", "mpg", "ts", "3gp"}
 NOTE_FIRST_TRACKS = "Only the first video and audio track are kept; subtitles are dropped."
 NOTE_LOSSY = "Lossy format: the media is re-encoded and some quality is lost."
 
@@ -137,6 +188,7 @@ class MediaConverter:
         self._encoders: dict[str, tuple[Encoder | None, Encoder]] = {}
         # target id -> why it is unavailable with this build
         self.unavailable: dict[str, str] = {}
+        self._gif = "gif" in tools.encoders and "gif" in tools.muxers
         for target, profile in PROFILES.items():
             self._choose_encoders(target, profile)
 
@@ -174,7 +226,13 @@ class MediaConverter:
                 targets = audio_targets
             for target in targets:
                 if target.id != source.id:
-                    yield Route(source.id, target.id, notes=self._notes(target.id))
+                    options = (SIZE_OPTION, SOUND_OPTION) if target in video_targets else ()
+                    if target.id in BITRATE_TARGETS:
+                        options = (BITRATE_OPTION,)
+                    yield Route(source.id, target.id, options, self._notes(target.id))
+            if source.family is FormatFamily.VIDEO and self._gif:
+                options = (GIF_SIZE_OPTION, GIF_FPS_OPTION)
+                yield Route(source.id, "gif", options, (NOTE_GIF,))
 
     def _notes(self, target: str) -> tuple[str, ...]:
         notes = [NOTE_FIRST_TRACKS]
@@ -187,21 +245,28 @@ class MediaConverter:
         source: Path,
         destination: Path,
         route: Route,
-        options: Mapping[str, int],
+        options: Mapping[str, OptionValue],
         ctx: JobContext,
     ) -> None:
         info = ffmpeg.probe_media(self._tools, source, ctx.is_cancelled)
         ctx.raise_if_cancelled()
-        wants_video = bool(PROFILES[route.target].video)
+        is_gif = route.target == "gif"
+        wants_video = is_gif or bool(PROFILES[route.target].video)
         if wants_video and info.video_streams == 0:
             raise UnsupportedConversionError(
                 f"'{source.name}' contains no video; choose an audio format instead."
             )
         if not wants_video and info.audio_streams == 0:
             raise UnsupportedConversionError(f"'{source.name}' contains no audio track.")
-        self._warn_about_dropped_streams(info, wants_video, route.target, ctx)
-
-        args = self.build_args(source, destination, route.target, info, ctx.preserve_metadata)
+        if is_gif:
+            if info.duration and info.duration > GIF_MAX_SECONDS:
+                ctx.warn("Only the first 60 seconds were converted.")
+            args = self.build_gif_args(source, destination, options)
+        else:
+            self._warn_about_dropped_streams(info, wants_video, route.target, ctx)
+            args = self.build_args(
+                source, destination, route.target, info, ctx.preserve_metadata, options
+            )
         progress = _ProgressTracker(info.duration)
         logger.debug("Running FFmpeg: %s", args)
         try:
@@ -229,7 +294,9 @@ class MediaConverter:
         target: str,
         info: MediaInfo,
         preserve_metadata: bool = False,
+        options: Mapping[str, OptionValue] | None = None,
     ) -> list[str]:
+        options = options or {}
         profile = PROFILES[target]
         video, audio = self._encoders[target]
         args = [
@@ -242,20 +309,35 @@ class MediaConverter:
         ]  # fmt: skip
         if video is not None:
             # "V" (capital) selects real video only, never cover art pictures.
-            args += ["-map", "0:V:0", *video.args, *EVEN_SIZE_FILTER]
-        if info.audio_streams:
+            args += ["-map", "0:V:0", *video.args, *_size_filter(str(options.get("size", "keep")))]
+        if info.audio_streams and options.get("sound") != "none":
             args += ["-map", "0:a:0", *audio.args]
+            if options.get("bitrate", "auto") != "auto":
+                args += ["-b:a", f"{options['bitrate']}k"]
         if not preserve_metadata:
             args += STRIP_METADATA
         args += [*profile.extra_args, "-progress", "pipe:1"]
         args += ["-f", profile.muxer, ffmpeg.file_arg(destination)]
         return args
 
+    def build_gif_args(
+        self, source: Path, destination: Path, options: Mapping[str, OptionValue]
+    ) -> list[str]:
+        # A palette made for this video instead of the standard 256 colours.
+        graph = (
+            f"fps={options['fps']},scale='min({options['width']},iw)':-2:flags=lanczos,"
+            "split[a][b];[a]palettegen[p];[b][p]paletteuse"
+        )
+        args = [str(self._tools.ffmpeg), "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
+        args += ["-t", str(GIF_MAX_SECONDS), "-i", ffmpeg.file_arg(source), "-map", "0:V:0"]
+        args += ["-vf", graph, "-an", *STRIP_METADATA, "-progress", "pipe:1"]
+        return [*args, "-f", "gif", ffmpeg.file_arg(destination)]
+
     def _warn_about_dropped_streams(
         self, info: MediaInfo, wants_video: bool, target: str, ctx: JobContext
     ) -> None:
         video, _ = self._encoders[target]
-        if wants_video and video is not None and video is not PROFILES[target].video[0]:
+        if wants_video and video is not None and video.label != PROFILES[target].video[0].label:
             ctx.warn(
                 f"{PROFILES[target].video[0].label} encoding is not available in this FFmpeg "
                 f"build; {video.label} was used instead."
@@ -278,6 +360,12 @@ class MediaConverter:
             raise OutputError("The converted file contains no video.")
         if not wants_video and info.audio_streams == 0:
             raise OutputError("The converted file contains no audio.")
+
+
+def _size_filter(size: str) -> tuple[str, ...]:
+    if size == "keep":
+        return EVEN_SIZE_FILTER
+    return ("-vf", f"scale=-2:'trunc(min({int(size)},ih)/2)*2'")
 
 
 def register_media(registry: FormatRegistry, tools: FFmpegTools | None) -> None:

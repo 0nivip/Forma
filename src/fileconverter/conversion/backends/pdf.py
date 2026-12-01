@@ -31,12 +31,18 @@ from PIL import Image, UnidentifiedImageError
 
 from fileconverter.conversion.backends.images import (
     JPEG_QUALITY,
+    OPEN_FORMATS,
     PRESET_OPTIONS,
     load_first_frame,
     prepare_for_target,
 )
 from fileconverter.core.converter import JobContext, OutputPart
-from fileconverter.core.errors import InvalidInputError, InvalidOptionError, OutputError
+from fileconverter.core.errors import (
+    InvalidInputError,
+    InvalidOptionError,
+    NoContentError,
+    OutputError,
+)
 from fileconverter.core.formats import IMAGE_FORMATS
 from fileconverter.core.models import IntOption, OptionValue, Route, TextOption
 
@@ -48,11 +54,17 @@ LOCK_POLL_S = 0.2
 DPI_OPTION = IntOption("dpi", "Resolution (DPI)", default=150, minimum=36, maximum=600)
 PAGES_OPTION = TextOption("pages", "Pages", placeholder="All pages (e.g. 1-3, 5)")
 MAX_PAGES_PER_JOB = 1000
+MAX_MERGED_PAGES = 20_000
 MAX_PAGE_PIXELS = 60_000_000  # ~240 MB as a 32-bit bitmap
 DEFAULT_IMAGE_DPI = 96
 MAX_PAGE_POINTS = 14_400  # 200 inches: the largest page many PDF viewers accept
 
 NOTE_PAGES = "Creates one image file per page (rendered pixels, not editable text or vectors)."
+NOTE_PDF_TEXT = "The text of the pages, without layout. Scanned pages contain no text."
+NOTE_PDF_PAGES = (
+    "Copies the chosen pages into a new PDF. To join several files, select them and use "
+    "'Combine into One PDF'."
+)
 NOTE_TO_PDF = (
     "One page per image at its original resolution; JPEGs are embedded unchanged, other "
     "images losslessly. Transparency becomes white; metadata is removed unless "
@@ -73,6 +85,9 @@ class PdfConverter:
         yield Route("pdf", "png", (DPI_OPTION, PAGES_OPTION), (NOTE_PAGES,), multi_output=True)
         jpeg_options = (DPI_OPTION, PAGES_OPTION, PRESET_OPTIONS["jpeg"], JPEG_QUALITY)
         yield Route("pdf", "jpeg", jpeg_options, (NOTE_PAGES,), multi_output=True)
+        yield Route("pdf", "webp", (DPI_OPTION, PAGES_OPTION), (NOTE_PAGES,), multi_output=True)
+        yield Route("pdf", "txt", (PAGES_OPTION,), (NOTE_PDF_TEXT,))
+        yield Route("pdf", "pdf", (PAGES_OPTION,), (NOTE_PDF_PAGES,), multi_input=True)
         for format_id in self._image_sources:
             yield Route(format_id, "pdf", notes=(NOTE_TO_PDF,), multi_input=True)
 
@@ -84,7 +99,10 @@ class PdfConverter:
         options: Mapping[str, OptionValue],
         ctx: JobContext,
     ) -> list[OutputPart] | None:
-        if route.source == "pdf":
+        if route.target == "txt":
+            _extract_text(source, destination, str(options["pages"]), ctx)
+            return None
+        if route.source == "pdf" and route.target != "pdf":
             return self._render_pages(source, destination, route.target, options, ctx)
         self.convert_group([source], destination, route, options, ctx)
         return None
@@ -129,12 +147,21 @@ class PdfConverter:
         options: Mapping[str, OptionValue],
         ctx: JobContext,
     ) -> None:
+        if len(sources) > 1 and options.get("pages"):
+            raise InvalidOptionError("Pages cannot be chosen when several files are combined.")
         with _pdfium(ctx):
             pdf = pdfium.PdfDocument.new()
             try:
+                expected = 0
                 for done, source in enumerate(sources):
                     ctx.raise_if_cancelled()
-                    _add_image_page(pdf, source, ctx)
+                    if _is_pdf(source):
+                        expected += _append_pdf(pdf, source, str(options.get("pages", "")))
+                    else:
+                        _add_image_page(pdf, source, ctx)
+                        expected += 1
+                    if len(sources) > 1 and expected > MAX_MERGED_PAGES:
+                        raise InvalidInputError("The PDF would have too many pages.")
                     ctx.report_progress((done + 1) / (len(sources) + 1))
                 ctx.raise_if_cancelled()
                 try:
@@ -143,7 +170,69 @@ class PdfConverter:
                     raise OutputError(f"Could not write the PDF: {exc}") from exc
             finally:
                 pdf.close()
-            _check_pdf(destination, expected_pages=len(sources))
+            _check_pdf(destination, expected_pages=expected)
+
+
+def _is_pdf(source: Path) -> bool:
+    with source.open("rb") as file:
+        return file.read(5) == b"%PDF-"
+
+
+def _append_pdf(pdf, source: Path, pages: str) -> int:
+    other = _open_pdf(source, forms=False)
+    try:
+        indexes = parse_page_range(pages, len(other))
+        if not indexes:
+            raise InvalidInputError(f"'{source.name}' has no pages.")
+        pdf.import_pages(other, indexes)
+        return len(indexes)
+    except pdfium.PdfiumError as exc:
+        raise InvalidInputError(f"'{source.name}' is damaged or not a valid PDF.") from exc
+    finally:
+        other.close()
+
+
+def _extract_text(source: Path, destination: Path, pages: str, ctx: JobContext) -> None:
+    with _pdfium(ctx):
+        pdf = _open_pdf(source, forms=False)
+        try:
+            indexes = parse_page_range(pages, len(pdf))
+            texts = []
+            for done, index in enumerate(indexes):
+                ctx.raise_if_cancelled()
+                page = pdf[index]
+                try:
+                    text_page = page.get_textpage()
+                    try:
+                        texts.append(text_page.get_text_bounded())
+                    finally:
+                        text_page.close()
+                finally:
+                    page.close()
+                ctx.report_progress((done + 1) / len(indexes))
+        except pdfium.PdfiumError as exc:
+            raise InvalidInputError(f"'{source.name}' is damaged or not a valid PDF.") from exc
+        finally:
+            pdf.close()
+    text = "\n\n".join(part.replace("\r\n", "\n").strip() for part in texts)
+    if not text.strip():
+        raise NoContentError(f"'{source.name}' contains no text (it may be a scan).")
+    data = (text.strip() + "\n").encode("utf-8", errors="replace")
+    destination.write_bytes(data)
+
+
+def check_written_pdf(path: Path, ctx: JobContext) -> None:
+    """A PDF written by another backend must open and have pages."""
+    with _pdfium(ctx):
+        try:
+            pdf = pdfium.PdfDocument(str(path))
+        except pdfium.PdfiumError as exc:
+            raise OutputError("The written PDF cannot be opened.") from exc
+        try:
+            if len(pdf) == 0:
+                raise OutputError("The written PDF cannot be opened.")
+        finally:
+            pdf.close()
 
 
 def parse_page_range(text: str, count: int) -> list[int]:
@@ -180,7 +269,7 @@ def _pdfium(ctx: JobContext):
         _PDFIUM_LOCK.release()
 
 
-def _open_pdf(source: Path) -> pdfium.PdfDocument:
+def _open_pdf(source: Path, forms: bool = True) -> pdfium.PdfDocument:
     try:
         pdf = pdfium.PdfDocument(str(source))
     except pdfium.PdfiumError as exc:
@@ -191,7 +280,8 @@ def _open_pdf(source: Path) -> pdfium.PdfDocument:
                 "unprotected copy first."
             ) from exc
         raise InvalidInputError(f"'{source.name}' is damaged or not a valid PDF.") from exc
-    pdf.init_forms()  # so that filled-in form fields are rendered too
+    if forms:
+        pdf.init_forms()  # so that filled-in form fields are rendered too
     return pdf
 
 
@@ -226,6 +316,8 @@ def _render_page(pdf, index: int, dpi: int, path: Path, target: str, options, ct
             image.convert("RGB").save(
                 path, "JPEG", quality=int(options["quality"]), dpi=(effective_dpi,) * 2
             )
+        elif target == "webp":
+            image.convert("RGB").save(path, "WEBP", quality=90)
         else:
             image.save(path, "PNG", dpi=(effective_dpi,) * 2)
     except OSError as exc:
@@ -234,7 +326,7 @@ def _render_page(pdf, index: int, dpi: int, path: Path, target: str, options, ct
 
 def _add_image_page(pdf, source: Path, ctx: JobContext) -> None:
     try:
-        with Image.open(source) as probe:
+        with Image.open(source, formats=OPEN_FORMATS) as probe:
             info = (probe.format, probe.mode, probe.size, probe.info.get("dpi"))
             orientation = probe.getexif().get(0x0112, 1)
             has_metadata = bool(probe.info.get("exif") or probe.info.get("xmp"))

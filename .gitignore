@@ -48,3 +48,6 @@ Desktop.ini
 
 # PyInstaller
 *.spec
+
+# Portable build tools (Inno Setup)
+.tools/

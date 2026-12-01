@@ -14,6 +14,9 @@ from fileconverter.core.errors import (
 from fileconverter.core.formats import HEADER_SIZE, Format
 from fileconverter.core.models import Route
 
+# Shorter signatures are too weak to overrule a text file's extension and content.
+MIN_STRONG_SIGNATURE = 4
+
 
 class FormatRegistry:
     def __init__(self) -> None:
@@ -40,6 +43,13 @@ class FormatRegistry:
                 raise ValueError(f"Route {route.source} -> {route.target} is already registered.")
             self._routes[key] = (route, converter)
 
+    def replace_converters(self, kind: type, unavailable: Iterable[str] = ()) -> None:
+        """Remove every converter of this class (an engine was installed or removed) and
+        the explanations for these formats. A new dictionary: workers may be reading."""
+        self._routes = {k: v for k, v in self._routes.items() if not isinstance(v[1], kind)}
+        for format_id in unavailable:
+            self._unavailable.pop(format_id, None)
+
     def note_unavailable(self, format_id: str, reason: str) -> None:
         """Record an actionable explanation for a format that has no (or fewer) routes."""
         if format_id not in self._formats:
@@ -62,7 +72,10 @@ class FormatRegistry:
 
     def targets_for(self, source_id: str) -> list[Format]:
         """Formats that a file of `source_id` can be converted into."""
-        return [self._formats[target] for (source, target) in self._routes if source == source_id]
+        # list(): an engine may be added from the GUI thread while a worker asks.
+        return [
+            self._formats[target] for (source, target) in list(self._routes) if source == source_id
+        ]
 
     def find_route(self, source_id: str, target_id: str) -> tuple[Route, Converter]:
         try:
@@ -89,17 +102,42 @@ class FormatRegistry:
 
         if not header:
             raise InvalidInputError(f"'{path.name}' is empty.")
+        suffix = path.suffix.lower()
         candidates = sorted(
             ((fmt.match_strength(header), fmt) for fmt in self._formats.values()),
-            key=lambda pair: pair[0],
-            reverse=True,  # stable: equally strong matches keep registration order
+            # Equally strong: first the formats that are checked inside (DOCX before plain
+            # ZIP), then the file name decides (e.g. MKV or MKA).
+            key=lambda pair: (
+                pair[0],
+                pair[1].zip_member is not None,
+                suffix in pair[1].extensions,
+            ),
+            reverse=True,  # stable: otherwise they keep the registration order
         )
+        named = [fmt for fmt in self._formats.values() if suffix in fmt.extensions]
+        text = next((fmt for fmt in named if fmt.by_extension == "text"), None)
+        looks_like_text = text is not None and _is_text(header)
         for strength, fmt in candidates:
             if strength == 0:
                 break
+            if looks_like_text and strength < MIN_STRONG_SIGNATURE:
+                break  # e.g. a note that happens to start with "BM" or "P1 "
+            if fmt.needs_extension and fmt not in named:
+                continue
             if fmt.zip_member is None or _zip_contains(path, fmt.zip_member):
                 return fmt
+        if looks_like_text:
+            return text
+        for fmt in named:
+            if fmt.by_extension == "binary":
+                return fmt  # the decoder checks the content
         raise UnsupportedFormatError(f"'{path.name}' is not in a supported format.")
+
+
+def _is_text(header: bytes) -> bool:
+    if header.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return len(header) % 2 == 0 and b"\0\0" not in header  # UTF-16
+    return not any(byte < 32 and byte not in b"\t\n\r\x0c\x1b" for byte in header)
 
 
 def _zip_contains(path: Path, member: str) -> bool:

@@ -65,7 +65,7 @@ class DocumentConverter:
         ctx: JobContext,
     ) -> None:
         check_archive_size(source)
-        body_html = _docx_to_html(source, ctx)
+        body_html = docx_to_html(source, ctx)
         ctx.raise_if_cancelled()
 
         text = html_to_text(body_html)
@@ -96,7 +96,7 @@ def check_archive_size(path: Path, limit: int = MAX_UNCOMPRESSED_BYTES) -> None:
         raise InvalidInputError(f"'{path.name}' is too large to process safely.")
 
 
-def _docx_to_html(source: Path, ctx: JobContext) -> str:
+def docx_to_html(source: Path, ctx: JobContext) -> str:
     html_value, messages = _run_mammoth_isolated(source, ctx)
     if messages:
         for kind, text in messages:
@@ -140,12 +140,15 @@ _CHILD_TARGET = mammoth_child  # replaced in tests to simulate hanging or crashi
 
 
 def _run_mammoth_isolated(source: Path, ctx: JobContext) -> tuple[str, list[tuple[str, str]]]:
+    return run_child(_CHILD_TARGET, (str(source),), source, ctx, DOCX_TIMEOUT_S)
+
+
+def run_child(target, args: tuple, source: Path, ctx: JobContext, timeout: float) -> tuple:
+    """Run target(*args, connection) in a child process; it is killed on cancel or timeout."""
     spawn = multiprocessing.get_context("spawn")  # the only start method on Windows
     receiver, sender = spawn.Pipe(duplex=False)
     # daemon=True: the child is terminated if Forma exits while it still runs.
-    child = spawn.Process(
-        target=_CHILD_TARGET, args=(str(source), sender), daemon=True, name="forma-docx"
-    )
+    child = spawn.Process(target=target, args=(*args, sender), daemon=True, name="forma-document")
     try:
         child.start()
     except OSError as exc:
@@ -153,7 +156,7 @@ def _run_mammoth_isolated(source: Path, ctx: JobContext) -> tuple[str, list[tupl
     finally:
         sender.close()  # only the child writes; this way a dying child shows up as EOF
 
-    deadline = time.monotonic() + DOCX_TIMEOUT_S
+    deadline = time.monotonic() + timeout
     message = None
     try:
         while True:
@@ -164,7 +167,7 @@ def _run_mammoth_isolated(source: Path, ctx: JobContext) -> tuple[str, list[tupl
             ctx.raise_if_cancelled()
             if time.monotonic() > deadline:
                 raise ConversionTimeout(
-                    f"Converting '{source.name}' took longer than {DOCX_TIMEOUT_S:.0f} seconds "
+                    f"Converting '{source.name}' took longer than {timeout:.0f} seconds "
                     "and was stopped."
                 )
     finally:
@@ -180,8 +183,8 @@ def _run_mammoth_isolated(source: Path, ctx: JobContext) -> tuple[str, list[tupl
         )
     status, payload, details = message
     if status != "ok":
-        logger.info("mammoth failed for '%s': %s\n%s", source, payload, details)
-        raise InvalidInputError(f"'{source.name}' is damaged or not a supported Word document.")
+        logger.info("The child process failed for '%s': %s\n%s", source, payload, details)
+        raise InvalidInputError(f"'{source.name}' is damaged or not a supported document.")
     return payload, details
 
 
@@ -213,7 +216,18 @@ _ALLOWED_TAGS = {
     "blockquote", "pre", "code", "hr", "input",
 }  # fmt: skip
 _VOID_TAGS = {"br", "img", "hr", "input"}
-_DROP_CONTENT_TAGS = {"script", "style", "iframe", "object", "embed", "noscript", "template"}
+_DROP_CONTENT_TAGS = {
+    "script",
+    "style",
+    "iframe",
+    "object",
+    "embed",
+    "noscript",
+    "template",
+    "title",
+    "svg",
+    "math",
+}
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,100}$")
 _SAFE_IMAGE = re.compile(r"^data:image/(png|jpeg|gif|bmp|webp);base64,[A-Za-z0-9+/=\s]+$")
 _SAFE_SCHEMES = ("http://", "https://", "mailto:")
@@ -250,7 +264,8 @@ class _SafeHtmlWriter(HTMLParser):
         self.out.append(f"<{tag}{rendered}>")
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.handle_starttag(tag, attrs)
+        if tag not in _DROP_CONTENT_TAGS:  # XHTML's <script/> has no content to skip
+            self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _DROP_CONTENT_TAGS:

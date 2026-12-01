@@ -15,8 +15,9 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE_NAME = "settings.json"
 SETTINGS_VERSION = 1
-MAX_FILE_BYTES = 64 * 1024  # a real settings file is a few hundred bytes
+MAX_FILE_BYTES = 512 * 1024  # a real settings file is a few kilobytes
 MAX_VALUE_LENGTH = 4096
+MAX_WHEEL_LENGTH = 100_000
 
 
 @dataclass
@@ -26,6 +27,19 @@ class Settings:
     window_geometry: str = ""  # opaque base64 string produced by the GUI toolkit
     # False (default): converters try to remove metadata such as EXIF/GPS or media tags.
     preserve_metadata: bool = False
+    hotkey: str = ""  # opens the radial menu, e.g. "Ctrl+Alt+Space"; "" means the default
+    trigger: str = ""  # opens the wheel: "Ctrl", "Shift" or keys; replaces `hotkey`
+    originals: str = ""  # "recycle": move them to the Recycle Bin; otherwise they are kept
+    destination: str = ""  # "": next to the original, "subfolder" or "folder"
+    folder: str = ""  # for destination "folder"
+    suffix: str = ""  # appended to the names of new files
+    parallel: str = ""  # conversions at the same time; "" means automatic
+    close_action: str = ""  # "quit": the close button ends the program
+    notify: bool = True
+    theme: str = ""  # background of the windows; "" means the default
+    accent: str = ""
+    wheel: str = ""  # arrangement of the radial menu and presets (JSON, see gui/profiles.py)
+    language: str = ""  # "ru", "en" or "" for the language of Windows
 
     @classmethod
     def from_dict(cls, data: dict) -> "Settings":
@@ -38,7 +52,9 @@ class Settings:
             if isinstance(spec.default, bool):
                 valid = isinstance(value, bool)  # strictly true/false, never 0/1 or "yes"
             else:
-                valid = isinstance(value, str) and len(value) <= MAX_VALUE_LENGTH
+                valid = isinstance(value, str) and len(value) <= (
+                    MAX_WHEEL_LENGTH if spec.name == "wheel" else MAX_VALUE_LENGTH
+                )
             if valid:
                 values[spec.name] = value
             else:

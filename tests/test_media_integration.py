@@ -213,7 +213,9 @@ def test_gui_offers_targets_by_media_kind(media_registry, ffmpeg_tools, tmp_path
     combo = window.target_combo
     audio_choices = {combo.itemData(i) for i in range(combo.count())}
 
-    assert audio_choices == {"mp3", "flac", "aac", "m4a", "ogg", "opus"}
+    usual = {"mp3", "flac", "aac", "m4a", "ogg", "opus"}
+    # The rest depends on what the installed FFmpeg can write.
+    assert usual <= audio_choices <= usual | {"wma", "aiff", "ac3", "mka"}
 
     window.add_files([make_video(ffmpeg_tools, tmp_path / "v.mkv")])
     window.table.selectRow(1)
@@ -259,4 +261,4 @@ def test_gui_explains_missing_ffmpeg(registry, ffmpeg_tools, tmp_path, qtbot, mo
 
     job = window.model.job_at(0)
     assert job.state is JobState.UNSUPPORTED
-    assert "FFmpeg" in job.problem and "restart" in job.problem
+    assert "FFmpeg" in job.problem and "Engines" in job.problem
