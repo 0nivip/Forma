@@ -31,6 +31,11 @@ def log_dir(platform: str = sys.platform, environ: Mapping[str, str] = os.enviro
     return _env_path(environ, "XDG_STATE_HOME", home / ".local" / "state") / APP_NAME / "logs"
 
 
+def data_dir(platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> Path:
+    """Installed engines and sandbox folders (machine-local, next to the logs)."""
+    return log_dir(platform, environ).parent
+
+
 def _env_path(environ: Mapping[str, str], name: str, fallback: Path) -> Path:
     # A relative value would depend on the working directory, so it is ignored.
     value = environ.get(name, "")

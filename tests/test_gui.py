@@ -56,10 +56,13 @@ def convert_and_wait(qtbot, window):
 
 
 def test_window_starts_empty(window):
-    assert window.windowTitle() == "FileConverter"
+    assert window.windowTitle() == "Forma"
     assert window.model.rowCount() == 0
     assert not window.convert_button.isEnabled()
     assert not window.target_combo.isEnabled()
+
+
+NEW_IMAGES = {"jp2", "tga", "qoi", "dds", "pcx", "ppm", "icns", "sgi"}
 
 
 def test_added_file_offers_only_supported_targets(window, tmp_path):
@@ -67,7 +70,10 @@ def test_added_file_offers_only_supported_targets(window, tmp_path):
 
     assert states(window) == [JobState.READY]
     assert cell(window, 0, Column.STATUS) == "Ready"
-    assert set(combo_ids(window)) == {"jpeg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"}
+    assert (
+        set(combo_ids(window))
+        == {"jpeg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"} | NEW_IMAGES
+    )
     assert window.convert_button.isEnabled()
 
 
@@ -75,12 +81,20 @@ def test_target_choices_follow_selection(window, tmp_path):
     window.add_files([make_image(tmp_path / "a.png"), make_image(tmp_path / "b.jpg", "JPEG")])
 
     # Nothing selected: only targets valid for every file.
-    assert set(combo_ids(window)) == {"webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"}
+    assert (
+        set(combo_ids(window)) == {"webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"} | NEW_IMAGES
+    )
 
     window.table.selectRow(0)  # the PNG
-    assert set(combo_ids(window)) == {"jpeg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"}
+    assert (
+        set(combo_ids(window))
+        == {"jpeg", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"} | NEW_IMAGES
+    )
     window.table.selectRow(1)  # the JPEG
-    assert set(combo_ids(window)) == {"png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"}
+    assert (
+        set(combo_ids(window))
+        == {"png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"} | NEW_IMAGES
+    )
 
 
 def test_choosing_target_updates_selected_row_only(window, tmp_path):
@@ -94,7 +108,7 @@ def test_choosing_target_updates_selected_row_only(window, tmp_path):
 
 
 def test_unsupported_file_is_marked_and_not_convertible(window, tmp_path):
-    text = tmp_path / "notes.txt"
+    text = tmp_path / "notes.xyz"
     text.write_text("not an image")
 
     window.add_files([text])

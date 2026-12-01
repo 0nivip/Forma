@@ -6,17 +6,45 @@ import platform
 import sys
 
 from PySide6 import __version__ as pyside_version
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from fileconverter import __version__
-from fileconverter.app import build_registry
+from fileconverter.app import build_registry, reload_engines
+from fileconverter.gui import i18n, icons, theme
+from fileconverter.gui.background import (
+    BACKGROUND_FLAG,
+    QUIT_FLAG,
+    BackgroundController,
+    SingleInstance,
+)
 from fileconverter.gui.main_window import MainWindow
 from fileconverter.infrastructure import paths
 from fileconverter.infrastructure.ffmpeg import find_ffmpeg
+from fileconverter.infrastructure.libreoffice import find_libreoffice, installed_libreoffice
 from fileconverter.infrastructure.logging_setup import install_excepthook, setup_file_logging
 from fileconverter.infrastructure.settings import SETTINGS_FILE_NAME, SettingsStore
 
 logger = logging.getLogger(__name__)
+
+
+def _show_engines(window, ffmpeg, office) -> None:
+    found = installed_libreoffice()
+    version = ffmpeg.version.removeprefix("ffmpeg version ").split()[0] if ffmpeg else None
+    window.show_engines(version, office.version if office else None, found.version if found else "")
+
+
+def _reload_engines(window, registry) -> None:
+    ffmpeg, office = find_ffmpeg(), find_libreoffice()
+    reload_engines(registry, ffmpeg, office)
+    _show_engines(window, ffmpeg, office)
+    window.refresh_formats()
+
+
+def _apply_theme(app, window, base: str, accent: str) -> None:
+    theme.apply(app, base, accent)
+    app.setWindowIcon(icons.app_icon())
+    for widget in app.allWidgets():
+        widget.update()
 
 
 def main() -> int:
@@ -34,10 +62,44 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("FileConverter")
+    app.setApplicationDisplayName("Forma")
     settings_store = SettingsStore(paths.settings_dir() / SETTINGS_FILE_NAME)
-    window = MainWindow(build_registry(find_ffmpeg()), settings_store)
-    window.show()
+    settings = settings_store.load()
+    i18n.install(settings.language)  # also chooses the fonts
+    theme.apply(app, settings.theme, settings.accent)
+    app.setWindowIcon(icons.app_icon())
+    instance = SingleInstance()
+    if QUIT_FLAG in sys.argv[1:]:
+        logger.info("Asked the running program to close: %s", instance.request_quit())
+        return 0
+    if not instance.acquire():
+        logger.info("Another instance is running; asked it to show its window")
+        return 0
+
+    ffmpeg, office = find_ffmpeg(), find_libreoffice()
+    registry = build_registry(ffmpeg, office)
+    window = MainWindow(registry, settings_store)
+    _show_engines(window, ffmpeg, office)
+    window.engines_changed.connect(lambda: _reload_engines(window, registry))
+    window.theme_chosen.connect(lambda base, accent: _apply_theme(app, window, base, accent))
+    instance.quit_requested.connect(window.quit_application)
+    controller = None
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        app.setQuitOnLastWindowClosed(False)
+        window.keep_in_background = True
+        controller = BackgroundController(window, registry)
+        window.closed.connect(app.quit)
+        instance.activated.connect(controller.show_window)
+    else:
+        # Without a tray a hidden window could never be reached again.
+        instance.activated.connect(window.showNormal)
+        window.nav["shortcuts"].hide()
+    if controller is None or BACKGROUND_FLAG not in sys.argv[1:]:
+        window.show()
     exit_code = app.exec()
+    if controller is not None:
+        controller.close()
+    instance.close()
 
     if window.has_running_jobs():
         # A conversion ignored cancellation for longer than the shutdown timeout

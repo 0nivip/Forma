@@ -15,6 +15,7 @@ import base64
 import functools
 import io
 import logging
+import struct
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,7 +39,20 @@ PILLOW_FORMATS = {
     "bmp": "BMP",
     "tiff": "TIFF",
     "ico": "ICO",
+    "jp2": "JPEG2000",
+    "tga": "TGA",
+    "qoi": "QOI",
+    "dds": "DDS",
+    "pcx": "PCX",
+    "ppm": "PPM",
+    "icns": "ICNS",
+    "sgi": "SGI",
 }
+# Formats Pillow only reads.
+READ_ONLY_FORMATS = {"psd": "PSD", "cur": "CUR"}
+# Only these decoders may ever look at a file. Without the list Pillow tries all of them,
+# including EPS, which would run an external program (Ghostscript).
+OPEN_FORMATS = [*PILLOW_FORMATS.values(), *READ_ONLY_FORMATS.values()]
 
 # Pixel modes each target can store as-is. Anything else is converted first.
 # See https://pillow.readthedocs.io/en/stable/handbook/concepts.html#modes
@@ -52,6 +66,14 @@ SUPPORTED_MODES = {
     "bmp": {"1", "L", "P", "RGB"},
     "tiff": {"1", "L", "LA", "P", "RGB", "RGBA", "CMYK", "I;16"},
     "ico": {"RGB", "RGBA"},
+    "jp2": {"L", "LA", "RGB", "RGBA"},
+    "tga": {"L", "LA", "RGB", "RGBA"},
+    "qoi": {"RGB", "RGBA"},
+    "dds": {"L", "LA", "RGB", "RGBA"},
+    "pcx": {"L", "RGB"},
+    "ppm": {"1", "L", "RGB"},
+    "icns": {"RGBA"},
+    "sgi": {"L", "RGB", "RGBA"},
 }
 
 # Animation: sources whose frames can be read, targets that can store them (PNG as APNG).
@@ -126,6 +148,7 @@ NOTE_ICO = (
     "Icons are square: the image is centred on a transparent square (never stretched), "
     "limited to 256 x 256, and saved in the standard sizes from 16 x 16 up."
 )
+NOTE_ICNS = "Icons are square and stored in all sizes up to 1024 x 1024."
 NOTE_NO_METADATA = (
     "Metadata (EXIF, GPS location, camera info) is removed unless 'Preserve metadata' is on."
 )
@@ -192,7 +215,9 @@ def _avif_problem(can_read: bool, can_write: bool) -> str | None:
 
 class ImageConverter:
     def __init__(self, avif_read: bool = True, avif_write: bool = True) -> None:
-        self.readable = [f for f in PILLOW_FORMATS if f != "avif" or avif_read]
+        self.readable = [
+            f for f in (*PILLOW_FORMATS, *READ_ONLY_FORMATS) if f != "avif" or avif_read
+        ]
         self.writable = [f for f in PILLOW_FORMATS if f != "avif" or avif_write]
         # format id -> why it is (partly) unavailable
         self.unavailable: dict[str, str] = {}
@@ -245,6 +270,8 @@ class ImageConverter:
             ctx.warn("The TIFF file was saved uncompressed so that its EXIF/GPS data is kept.")
         if route.target == "ico":
             image, save_args["sizes"] = _fit_icon(image, ctx)
+        if route.target == "icns":
+            image = _fit_icns(image, ctx)
         if route.target == "gif":
             _warn_partial_transparency([image], ctx)
         try:
@@ -329,6 +356,8 @@ def _notes_for(source: str, target: str) -> tuple[str, ...]:
         notes.append(NOTE_GIF)
     if target == "ico":
         notes.append(NOTE_ICO)
+    if target == "icns":
+        notes.append(NOTE_ICNS)
     # Sources that often hold several frames or pages (APNG is rare, so PNG is left out).
     if source in ("gif", "webp", "avif", "tiff"):
         animated = source != "tiff" and target in ANIMATED_TARGETS
@@ -350,7 +379,7 @@ class _Animation:
 
 def _is_animated(source: Path) -> bool:
     try:
-        with Image.open(source) as opened:
+        with Image.open(source, formats=OPEN_FORMATS) as opened:
             return opened.format in ANIMATED_SOURCE_FORMATS and getattr(opened, "n_frames", 1) > 1
     except Exception:
         return False  # the regular path reports unreadable files properly
@@ -358,7 +387,7 @@ def _is_animated(source: Path) -> bool:
 
 def _read_animation(source: Path, ctx: JobContext) -> _Animation:
     try:
-        with Image.open(source) as opened:
+        with Image.open(source, formats=OPEN_FORMATS) as opened:
             count, (width, height) = opened.n_frames, opened.size
             if count > MAX_FRAMES or count * width * height > MAX_ANIMATION_PIXELS:
                 raise InvalidInputError(
@@ -459,10 +488,30 @@ def _fit_icon(image: Image.Image, ctx: JobContext) -> tuple[Image.Image, list[tu
     return image, sizes
 
 
+def _fit_icns(image: Image.Image, ctx: JobContext) -> Image.Image:
+    """A square image (Pillow would stretch anything else into every icon size)."""
+    width, height = image.size
+    if width != height:
+        side = max(width, height)
+        canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        canvas.paste(image, ((side - width) // 2, (side - height) // 2))
+        image = canvas
+        ctx.warn(
+            f"The {width} x {height} image was centred on a transparent {side} x {side} "
+            "square, because icons are square; it was not stretched."
+        )
+    if image.width != 1024:
+        ctx.warn("The image was scaled to the fixed icon sizes (up to 1024 x 1024).")
+    return image
+
+
 def load_first_frame(source: Path, ctx: JobContext) -> Image.Image:
     try:
-        with Image.open(source) as opened:
-            frame_count = getattr(opened, "n_frames", 1)
+        with Image.open(source, formats=OPEN_FORMATS) as opened:
+            # "Frames" of a PSD are its layers; the file also holds the finished picture,
+            # which is what Pillow opens, so seeking would show one layer instead.
+            is_psd = opened.format == "PSD"
+            frame_count = 1 if is_psd else getattr(opened, "n_frames", 1)
             if frame_count > 1 and opened.format in ANIMATED_SOURCE_FORMATS:
                 ctx.warn(
                     f"The animation was not kept: the target format cannot store it, so only "
@@ -470,7 +519,8 @@ def load_first_frame(source: Path, ctx: JobContext) -> Image.Image:
                 )
             elif frame_count > 1:
                 ctx.warn(f"The image has {frame_count} pages; only the first was converted.")
-            opened.seek(0)
+            if not is_psd:
+                opened.seek(0)
             bit_depth = _source_bit_depth(opened, source)
             opened.load()
             # Apply the EXIF "Orientation" tag to the pixels, so that a photo taken
@@ -480,7 +530,18 @@ def load_first_frame(source: Path, ctx: JobContext) -> Image.Image:
     except Image.DecompressionBombError as exc:
         # Pillow refuses images with absurd pixel counts that could exhaust memory.
         raise InvalidInputError(f"'{source.name}' is too large to process safely.") from exc
-    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+    except (
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,
+        ValueError,
+        EOFError,
+        IndexError,
+        KeyError,
+        TypeError,
+        NotImplementedError,
+        struct.error,
+    ) as exc:
         # Pillow reports corrupted/truncated data through several exception types.
         raise InvalidInputError(f"'{source.name}' is corrupted or unreadable: {exc}") from exc
 
@@ -605,6 +666,8 @@ def _save_args(
     args: dict = {}
     if target in QUALITY_OPTIONS:
         args["quality"] = options["quality"]
+    if target == "jp2":
+        args["irreversible"] = False  # lossless
     if target == "tiff":
         args["compression"] = "tiff_lzw"  # lossless; uncompressed TIFF is needlessly huge
     if icc_profile and target in ICC_TARGETS:
@@ -619,7 +682,7 @@ def _save_args(
 def _verify_output(path: Path, expected_format: str) -> None:
     """Re-open the written file to make sure it is a valid image of the right type."""
     try:
-        with Image.open(path) as written:
+        with Image.open(path, formats=[expected_format]) as written:
             if written.format != expected_format:
                 raise OutputError(f"Output is {written.format}, expected {expected_format}.")
             written.verify()

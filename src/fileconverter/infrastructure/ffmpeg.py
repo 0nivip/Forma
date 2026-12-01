@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fileconverter.core.errors import ConversionCancelled, InvalidInputError, MissingDependencyError
+from fileconverter.infrastructure import engines
 from fileconverter.infrastructure.process import run_process, run_quick
 
 logger = logging.getLogger(__name__)
@@ -25,8 +26,7 @@ _EXE = ".exe" if os.name == "nt" else ""
 
 MISSING_MESSAGE = (
     "Audio and video conversion needs FFmpeg and ffprobe, which were not found. "
-    "Install FFmpeg (see https://ffmpeg.org/download.html) so that both programs are "
-    "on PATH, then restart the application."
+    "Install FFmpeg on the Engines page, or from https://ffmpeg.org/download.html."
 )
 
 
@@ -56,7 +56,7 @@ def find_ffmpeg(
     """Locate a working ffmpeg + ffprobe pair, or return None.
 
     Search order: the FORMA_FFMPEG_DIR folder, an "ffmpeg" folder next to a packaged
-    application (reserved for a future bundled build), then PATH.
+    application, Forma's own engines folder, then PATH.
     """
     if app_dir is None and getattr(sys, "frozen", False):
         app_dir = Path(sys.executable).parent
@@ -66,6 +66,7 @@ def find_ffmpeg(
         candidates.append(_pair_in(Path(environ[ENV_DIR])))
     if app_dir is not None:
         candidates += [_pair_in(app_dir / "ffmpeg"), _pair_in(app_dir / "ffmpeg" / "bin")]
+    candidates.append(_pair_in(engines.ffmpeg_dir()))
     candidates.append(_pair_on_path())
 
     for ffmpeg, ffprobe in candidates:

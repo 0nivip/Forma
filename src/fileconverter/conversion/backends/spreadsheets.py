@@ -98,9 +98,9 @@ class SpreadsheetConverter:
         ctx: JobContext,
     ) -> list[OutputPart]:
         check_archive_size(source)
-        values_book = _open_workbook(source, data_only=True)  # saved results
+        values_book = open_workbook(source, data_only=True)  # saved results
         try:
-            formulas_book = _open_workbook(source, data_only=False)  # formula text
+            formulas_book = open_workbook(source, data_only=False)  # formula text
             try:
                 return self._export(values_book, formulas_book, destination, options, ctx)
             finally:
@@ -155,7 +155,7 @@ class SpreadsheetConverter:
         return parts
 
 
-def _open_workbook(source: Path, data_only: bool):
+def open_workbook(source: Path, data_only: bool):
     try:
         # read_only streams rows instead of loading the whole workbook into memory.
         return openpyxl.load_workbook(source, read_only=True, data_only=data_only)
@@ -227,7 +227,7 @@ def _write_csv(
                 if value is None and cell is not None and cell.data_type == "f":
                     stats.unsaved += 1
                     value = getattr(cell.value, "text", cell.value)  # ArrayFormula -> text
-                text = _format(value, decimal_comma)
+                text = format_value(value, decimal_comma)
                 if protect and isinstance(value, str):  # numbers, dates etc. stay as they are
                     safe = protect_cell(text)
                     stats.protected += safe != text
@@ -258,7 +258,7 @@ def protect_cell(text: str) -> str:
     return text
 
 
-def _format(value: object, decimal_comma: bool = False) -> str:
+def format_value(value: object, decimal_comma: bool = False) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):

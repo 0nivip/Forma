@@ -75,7 +75,7 @@ def test_cli_formats_lists_documents(capsys):
     assert main(["formats"]) == 0
     out = capsys.readouterr().out
     assert "pdf    (.pdf) -> png, jpeg" in out
-    assert "csv    (.csv) -> (output only)" in out
+    assert "csv    (.csv, .tsv) -> xlsx, json, html, md" in out
 
 
 # --- GUI ------------------------------------------------------------------------

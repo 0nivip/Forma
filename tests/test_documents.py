@@ -56,7 +56,7 @@ def sample(tmp_path):
 
 def test_docx_is_detected_by_archive_content(registry, sample):
     assert registry.detect_format(sample).id == "docx"
-    assert {f.id for f in registry.targets_for("docx")} == {"html", "txt"}
+    assert {f.id for f in registry.targets_for("docx")} == {"html", "txt", "pdf", "md"}
 
 
 def test_docx_to_txt_follows_documented_policy(registry, sample):

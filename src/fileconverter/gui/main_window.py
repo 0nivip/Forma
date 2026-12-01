@@ -1,28 +1,31 @@
 """The application's main window: file list, target format, output folder, Convert."""
 
+import contextlib
+import ctypes
 import dataclasses
 import itertools
 import logging
 import os
+import re
 from collections.abc import Iterable
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSignalBlocker, QThreadPool, QTimer
-from PySide6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent
+from PySide6.QtCore import QByteArray, QFile, QSignalBlocker, Qt, QThreadPool, QTimer, QUrl, Signal
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
+    QButtonGroup,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMainWindow,
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QStackedWidget,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -41,9 +44,26 @@ from fileconverter.core.models import (
 )
 from fileconverter.core.output_paths import PlannedOutput, plan_output_stems
 from fileconverter.core.registry import FormatRegistry
+from fileconverter.gui import i18n, theme
 from fileconverter.gui.job_model import Column, JobTableModel
+from fileconverter.gui.pages import (
+    GITHUB_URL,
+    AboutPage,
+    EnginesPage,
+    GeneralPage,
+    PresetsPage,
+    ShortcutsPage,
+    ThemePage,
+    WheelPage,
+    line,
+    support_button,
+)
+from fileconverter.gui.profiles import Preset, WheelConfig, profile_of, request_options
+from fileconverter.gui.titlebar import FramelessMainWindow
+from fileconverter.gui.widgets import ComboBox, DropZone, Switch, set_icon
 from fileconverter.gui.worker import ConversionWorker
 from fileconverter.infrastructure.settings import Settings, SettingsStore
+from fileconverter.services import originals
 from fileconverter.services.jobs import ACTIVE_STATES, CancelOutcome, Job, JobQueue, JobState
 
 logger = logging.getLogger(__name__)
@@ -52,6 +72,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_MAX_PARALLEL_JOBS = max(1, min(4, os.cpu_count() or 1))
 # How long closing the window waits for running jobs to reach a cancellation point.
 DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000
+# The list must not grow forever while the program runs in the background for weeks.
+MAX_FINISHED_JOBS = 200
 
 RESULT_STATES = {
     JobStatus.SUCCEEDED: JobState.SUCCEEDED,
@@ -60,7 +82,13 @@ RESULT_STATES = {
 }
 
 
-class MainWindow(QMainWindow):
+class MainWindow(FramelessMainWindow):
+    batch_finished = Signal(int, int)  # converted, failed (since the queue was last idle)
+    engines_changed = Signal()
+    rebuilt = Signal()  # all pages were created again in another language
+    theme_chosen = Signal(str, str)
+    closed = Signal()  # really closed, not just hidden in the tray
+
     def __init__(
         self,
         registry: FormatRegistry,
@@ -73,6 +101,9 @@ class MainWindow(QMainWindow):
         self._settings_store = settings_store
         self._model = JobTableModel(self)
         self._queue = JobQueue(max_parallel_jobs)
+        self._default_parallel = max_parallel_jobs
+        # Originals that may go to the Recycle Bin, as they were when the job was queued.
+        self._recycle: dict[int, originals.Snapshot | None] = {}
         # The queue decides when a job starts, so the pool never needs to queue work itself.
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(max_parallel_jobs)
@@ -82,6 +113,12 @@ class MainWindow(QMainWindow):
         self._preferred_target: str | None = None  # last target the user picked
         self._applying_preset = False  # see _apply_preset
 
+        # Set by the application when a tray icon exists: closing then only hides the window.
+        self.keep_in_background = False
+        self._batch = [0, 0]  # converted, failed
+        self.settings = settings_store.load() if settings_store else Settings()
+        self.wheel = WheelConfig.parse(self.settings.wheel)
+
         self._shutting_down = False
         self._close_allowed = False
         self._shutdown_timer = QTimer(self)
@@ -89,9 +126,16 @@ class MainWindow(QMainWindow):
         self._shutdown_timer.setInterval(shutdown_timeout_ms)
         self._shutdown_timer.timeout.connect(self._finish_shutdown)
 
-        self.setWindowTitle(self.tr("FileConverter"))
+        self.setWindowTitle("Forma")
         self.setAcceptDrops(True)
-        self.resize(820, 480)
+        self.resize(1180, 720)
+        self._engines_state: tuple = (None, None, "")
+        # A row's state change (e.g. Running -> Done) can change which buttons apply.
+        self._model.dataChanged.connect(lambda: self._update_buttons())
+        status = self.statusBar()
+        status.setSizeGripEnabled(False)
+        status.hide()  # shown only while it has something to say
+        status.messageChanged.connect(lambda text: status.setVisible(bool(text)))
         self._build_ui()
         self._restore_settings()
         self._refresh_target_choice()
@@ -105,7 +149,7 @@ class MainWindow(QMainWindow):
         self.cancel_button = QPushButton(self.tr("Cancel Selected"))
         self.combine_button = QPushButton(self.tr("Combine into One PDF"))
         self.combine_button.setToolTip(
-            self.tr("Merge the selected images, in list order, into a single PDF file.")
+            self.tr("Merge the selected images and PDFs, in list order, into a single PDF file.")
         )
         self.add_button.clicked.connect(self._choose_files)
         self.remove_button.clicked.connect(self._remove_selected)
@@ -121,29 +165,58 @@ class MainWindow(QMainWindow):
         )
         self.retry_button.clicked.connect(self.retry_failed)
 
+        self.clear_button = QPushButton(self.tr("Clear Finished"))
+        self.clear_button.clicked.connect(self.clear_finished)
+        for button in (
+            self.remove_button,
+            self.cancel_button,
+            self.retry_button,
+            self.combine_button,
+            self.clear_button,
+        ):
+            button.setObjectName("flat")
+
+        title = QLabel(self.tr("Convert files"))
+        title.setObjectName("title")
         top_row = QHBoxLayout()
-        top_row.addWidget(self.add_button)
-        top_row.addWidget(self.remove_button)
-        top_row.addWidget(self.cancel_button)
-        top_row.addWidget(self.retry_button)
-        top_row.addWidget(self.combine_button)
+        top_row.addWidget(title)
         top_row.addStretch()
-        top_row.addWidget(QLabel(self.tr("Tip: you can also drop files onto this window.")))
+        top_row.addWidget(self.add_button)
+        # Only the actions that apply to the list or the selection are shown.
+        action_row = QHBoxLayout()
+        action_row.setSpacing(2)
+        for button in (
+            self.remove_button,
+            self.cancel_button,
+            self.retry_button,
+            self.combine_button,
+            self.clear_button,
+        ):
+            action_row.addWidget(button)
+        action_row.addStretch()
 
         self.table = QTableView()
         self.table.setModel(self._model)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.drop_zone = DropZone()
+        self.drop_zone.clicked.connect(self._choose_files)
+        self._stack = QStackedWidget()
+        self._stack.addWidget(self.drop_zone)
+        self._stack.addWidget(self.table)
         header = self.table.horizontalHeader()
         for column in (Column.FILE, Column.TARGET, Column.STATUS):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header.setStretchLastSection(True)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.setHighlightSections(False)
         self.table.selectionModel().selectionChanged.connect(self._on_selection_changed)
-        # A row's state change (e.g. Running -> Done) can change which buttons apply.
-        self._model.dataChanged.connect(self._update_buttons)
 
-        self.target_combo = QComboBox()
+        self.target_combo = ComboBox()
         self.target_combo.setPlaceholderText(self.tr("Choose…"))
         self.target_combo.setMinimumContentsLength(8)
         self.target_combo.activated.connect(self._apply_target)
@@ -170,10 +243,11 @@ class MainWindow(QMainWindow):
         self.option_widgets: dict[str, QSpinBox | QLineEdit | QComboBox] = {}
         self.route_note = QLabel()
         self.route_note.setWordWrap(True)
+        self.route_note.setObjectName("muted")
 
         # The one application-wide privacy setting; read at Convert time, so changing it
         # applies to the next conversions without a restart.
-        self.preserve_metadata_box = QCheckBox(
+        self.preserve_metadata_box = Switch(
             self.tr("Preserve metadata (may include personal information)")
         )
         metadata_help = self.tr(
@@ -182,31 +256,217 @@ class MainWindow(QMainWindow):
         )
         self.preserve_metadata_box.setToolTip(metadata_help)
         self.preserve_metadata_box.toggled.connect(self._save_settings)
-        self.metadata_help = QLabel(metadata_help)
-        self.metadata_help.setWordWrap(True)
-        self.metadata_help.setEnabled(False)  # rendered as secondary, greyed-out text
-        metadata_row = QHBoxLayout()
-        metadata_row.addWidget(self.preserve_metadata_box)
-        metadata_row.addWidget(self.metadata_help, stretch=1)
+        self.metadata_help = QLabel(metadata_help, self.preserve_metadata_box)
+        self.metadata_help.hide()  # shown as the tooltip of the checkbox
 
         self.convert_button = QPushButton(self.tr("Convert"))
+        self.convert_button.setObjectName("primary")
         self.convert_button.setDefault(True)
         self.convert_button.clicked.connect(self.start_conversion)
         bottom_row = QHBoxLayout()
+        bottom_row.addWidget(self.preserve_metadata_box)
         bottom_row.addStretch()
         bottom_row.addWidget(self.convert_button)
 
-        layout = QVBoxLayout()
+        panel = QWidget()
+        panel.setObjectName("panel")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(16, 14, 16, 14)
+        panel_layout.setSpacing(10)
+        panel_layout.addLayout(options_row)
+        panel_layout.addWidget(self.route_options)
+        panel_layout.addWidget(self.route_note)
+        panel_layout.addLayout(bottom_row)
+
+        home = QWidget()
+        home.setObjectName("page")
+        layout = QVBoxLayout(home)
+        layout.setContentsMargins(26, 20, 26, 8)
+        layout.setSpacing(10)
         layout.addLayout(top_row)
-        layout.addWidget(self.table, stretch=1)
-        layout.addLayout(options_row)
-        layout.addWidget(self.route_options)
-        layout.addWidget(self.route_note)
-        layout.addLayout(metadata_row)
-        layout.addLayout(bottom_row)
+        layout.addWidget(self._stack, stretch=1)
+        layout.addLayout(action_row)
+        layout.addWidget(panel)
+        self._build_pages(home)
+
+    def _build_pages(self, home: QWidget) -> None:
+        self.wheel_page = WheelPage(self._registry, self.wheel)
+        self.presets_page = PresetsPage(self._registry, self.wheel)
+        self.shortcuts_page = ShortcutsPage()
+        self.theme_page = ThemePage(self.settings.theme, self.settings.accent)
+        self.engines_page = EnginesPage()
+        self.general_page = GeneralPage(self.settings)
+        self.about_page = AboutPage()
+        self.wheel_page.changed.connect(self._save_wheel)
+        self.presets_page.changed.connect(self._save_wheel)
+        self.presets_page.changed.connect(self.wheel_page.refresh)
+        self.theme_page.chosen.connect(self._choose_theme)
+        self.engines_page.changed.connect(self.engines_changed)
+        self.general_page.changed.connect(self._change_setting)
+        self.pages = QStackedWidget()
+        sidebar = QWidget()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(212)
+        column = QVBoxLayout(sidebar)
+        column.setContentsMargins(0, 14, 0, 14)
+        column.setSpacing(3)
+        self.nav: dict[str, QPushButton] = {}
+        group = QButtonGroup(sidebar)
+        for name, text, page in (
+            ("home", self.tr("Home"), home),
+            ("wheel", self.tr("Orbit"), self.wheel_page),
+            ("presets", self.tr("Presets"), self.presets_page),
+            ("shortcuts", self.tr("Shortcuts"), self.shortcuts_page),
+            ("theme", self.tr("Theme"), self.theme_page),
+            ("engines", self.tr("Engines"), self.engines_page),
+            ("general", self.tr("Settings"), self.general_page),
+            ("about", self.tr("About"), self.about_page),
+        ):
+            button = QPushButton(text)
+            button.setObjectName("nav")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(partial(self.show_page, name))
+            group.addButton(button)
+            self.nav[name] = button
+            if name == "general":
+                column.addSpacing(6)
+                column.addWidget(line())
+                column.addSpacing(6)
+            column.addWidget(button)
+            self.pages.addWidget(page)
+        column.addStretch()
+        self.github_button = QPushButton("GitHub")
+        self.support_button = support_button(self.tr("Support"))
+        for button in (self.github_button, self.support_button):
+            button.setObjectName("nav")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            column.addWidget(button)
+        self.github_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_URL)))
         central = QWidget()
-        central.setLayout(layout)
+        row = QHBoxLayout(central)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(sidebar)
+        row.addWidget(self.pages, stretch=1)
         self.setCentralWidget(central)
+        self._paint_sidebar()
+        self.show_page("home")
+
+    def _paint_sidebar(self) -> None:
+        for name, button in self.nav.items():
+            set_icon(button, name, theme.MUTED, theme.RED_LIGHT)
+        set_icon(self.github_button, "link", theme.MUTED)
+        set_icon(self.support_button, "heart", theme.RED_LIGHT)
+        set_icon(self.about_page.sponsor_button, "heart", theme.RED_LIGHT)
+        set_icon(self.add_button, "plus", theme.RED_LIGHT)
+        self.titlebar.sync()
+
+    def show_page(self, name: str, *_args) -> None:
+        self.nav[name].setChecked(True)
+        self.pages.setCurrentIndex(list(self.nav).index(name))
+
+    def _choose_theme(self, base: str, accent: str) -> None:
+        self.update_settings(theme=base, accent=accent)
+        self.theme_chosen.emit(base, accent)
+        self._paint_sidebar()
+
+    def _change_setting(self, name: str, value) -> None:
+        self.update_settings(**{name: value})
+        if name == "parallel":
+            self._apply_parallel()
+            self._start_jobs()
+        elif name == "language":
+            # Later: the page that sent the signal is replaced.
+            QTimer.singleShot(0, self.change_language)
+        elif name in ("destination", "folder"):
+            self._show_destination()
+
+    def show_engines(self, ffmpeg: str | None, office: str | None, office_found: str) -> None:
+        self._engines_state = (ffmpeg, office, office_found)
+        self.engines_page.show_state(*self._engines_state)
+
+    def change_language(self) -> None:
+        """Create every page again in the chosen language. Jobs, also running ones, stay."""
+        if self._shutting_down:
+            return
+        if self.engines_page.is_installing():
+            # The page owns the download; its end brings us back here.
+            self.engines_page.changed.connect(
+                lambda: QTimer.singleShot(0, self.change_language)  # this page goes away then
+            )
+            return
+        i18n.install(self.settings.language)
+        self.theme_chosen.emit(self.settings.theme, self.settings.accent)  # other fonts
+        page = next(name for name, button in self.nav.items() if button.isChecked())
+        hidden = [name for name, button in self.nav.items() if button.isHidden()]
+        output = self.output_edit.text()
+        old = self.takeCentralWidget()
+        old.hide()
+        self.titlebar.retranslate()
+        self._build_ui()
+        old.deleteLater()
+        self.output_edit.setText(output)
+        with QSignalBlocker(self.preserve_metadata_box):
+            self.preserve_metadata_box.setChecked(self.settings.preserve_metadata)
+        for name in hidden:
+            self.nav[name].hide()
+        self._show_destination()
+        self.engines_page.show_state(*self._engines_state)
+        self._model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(Column) - 1)
+        self.statusBar().clearMessage()
+        self._refresh_target_choice()
+        self._update_buttons()
+        self.show_page(page)
+        self.rebuilt.emit()
+
+    def _apply_parallel(self) -> None:
+        if self.settings.parallel in ("1", "2", "4", "8"):
+            count = int(self.settings.parallel)
+        else:
+            count = self._default_parallel
+        self._queue.max_running = count
+        self._pool.setMaxThreadCount(count)
+
+    def _show_destination(self) -> None:
+        text = self.tr("Same folder as each file")
+        if self.settings.destination == "subfolder":
+            text = self.tr("Subfolder “{0}”").format(self.tr("Converted"))
+        elif self.settings.destination == "folder" and self.settings.folder:
+            text = self.settings.folder
+        self.output_edit.setPlaceholderText(text)
+
+    def _output_dir_for(self, source: Path) -> Path:
+        """Where the results go unless a folder is given on the Home page."""
+        if self.settings.destination == "subfolder":
+            return source.parent / self.tr("Converted")
+        if self.settings.destination == "folder" and Path(self.settings.folder).is_absolute():
+            return Path(self.settings.folder)
+        return source.parent
+
+    def _wanted_stem(self, source: Path) -> str:
+        suffix = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", self.settings.suffix).rstrip(" .")
+        return source.stem + suffix
+
+    def _save_wheel(self) -> None:
+        self.update_settings(wheel=self.wheel.dump())
+
+    def refresh_formats(self) -> None:
+        """The registry offers other conversions now (an engine was installed)."""
+        self.wheel_page.refresh()
+        self.presets_page.refresh()
+        for job in list(self._model.jobs()):
+            if job.state not in (JobState.READY, JobState.UNSUPPORTED) or job.extra_sources:
+                continue
+            fresh = self._make_job(job.source)
+            row = self._model.row_of(job.id)
+            same = any(target == job.target for target in fresh.targets)
+            if job.state is JobState.READY and same:
+                fresh.target, fresh.options = job.target, job.options
+            self._model.remove_rows([row])
+            self._model.insert_job(row, fresh)
+        self._refresh_target_choice()
+        self._update_buttons()
 
     # --- adding and removing files -----------------------------------------
 
@@ -277,6 +537,7 @@ class MainWindow(QMainWindow):
                 self.tr("Video ({0})").format(patterns(FormatFamily.VIDEO)),
                 self.tr("Audio ({0})").format(patterns(FormatFamily.AUDIO)),
                 self.tr("Documents ({0})").format(patterns(FormatFamily.DOCUMENT)),
+                self.tr("Archives ({0})").format(patterns(FormatFamily.ARCHIVE)),
                 self.tr("All files (*)"),
             ]
         )
@@ -298,16 +559,37 @@ class MainWindow(QMainWindow):
         self._refresh_target_choice()
         self._update_buttons()
 
+    def clear_finished(self) -> None:
+        """Remove finished rows from the list; files on disk are not touched."""
+        done = (JobState.SUCCEEDED, JobState.FAILED, JobState.CANCELLED, JobState.UNSUPPORTED)
+        rows = [row for row, job in enumerate(self._model.jobs()) if job.state in done]
+        self._model.remove_rows(rows)
+        self._refresh_target_choice()
+        self._update_buttons()
+
+    def _forget_old_jobs(self) -> None:
+        done = (JobState.SUCCEEDED, JobState.CANCELLED)
+        rows = [row for row, job in enumerate(self._model.jobs()) if job.state in done]
+        self._model.remove_rows(rows[: max(0, len(rows) - MAX_FINISHED_JOBS)])
+
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls() and not self._shutting_down:
-            event.acceptProposedAction()
+            event.setDropAction(Qt.DropAction.CopyAction)  # never move the user's originals
+            event.accept()
+            self.drop_zone.set_highlight(True)
+
+    def dragLeaveEvent(self, event) -> None:
+        self.drop_zone.set_highlight(False)
 
     def dropEvent(self, event: QDropEvent) -> None:
+        self.drop_zone.set_highlight(False)
         urls = event.mimeData().urls()
         paths = [Path(url.toLocalFile()) for url in urls if url.isLocalFile()]
         if paths:
+            self.show_page("home")
             self.add_files(paths)
-            event.acceptProposedAction()
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
 
     # --- target format ------------------------------------------------------
 
@@ -357,13 +639,14 @@ class MainWindow(QMainWindow):
         while self._route_options_layout.count():
             widget = self._route_options_layout.takeAt(0).widget()
             if widget is not None:
+                widget.hide()  # deletion happens later
                 widget.deleteLater()
         self.option_widgets = {}
 
         jobs = [self._model.job_at(row) for row in self._rows_for_target_choice()]
         routes = {self._route_of(job) for job in jobs}
         route = routes.pop() if len(routes) == 1 else None
-        self.route_note.setText(" ".join(route.notes) if route else "")
+        self.route_note.setText(" ".join(map(self.tr, route.notes)) if route else "")
         self.route_note.setHidden(not (route and route.notes))
         self.route_options.setHidden(not (route and route.options))
         if not (route and route.options):
@@ -377,7 +660,7 @@ class MainWindow(QMainWindow):
                 widget.setValue(int(values.get(option.name, option.default)))
                 widget.valueChanged.connect(partial(self._set_option, option.name))
             elif isinstance(option, ChoiceOption):
-                widget = QComboBox()
+                widget = ComboBox()
                 for value, label in option.choices:
                     widget.addItem(self.tr(label), value)
                 widget.setCurrentIndex(widget.findData(values.get(option.name, option.default)))
@@ -389,10 +672,12 @@ class MainWindow(QMainWindow):
                 )
             else:
                 widget = QLineEdit(str(values.get(option.name, option.default)))
-                widget.setPlaceholderText(option.placeholder)
+                widget.setPlaceholderText(self.tr(option.placeholder))
                 widget.setMaxLength(option.max_length)
                 widget.textChanged.connect(partial(self._set_option, option.name))
-            self._route_options_layout.addWidget(QLabel(self.tr("{0}:").format(option.label)))
+            self._route_options_layout.addWidget(
+                QLabel(self.tr("{0}:").format(self.tr(option.label)))
+            )
             self._route_options_layout.addWidget(widget)
             self.option_widgets[option.name] = widget
         self._route_options_layout.addStretch()
@@ -446,7 +731,9 @@ class MainWindow(QMainWindow):
             for row in self._selected_rows()
             if (job := self._model.job_at(row)).state is JobState.READY
             and not job.extra_sources
+            and job.source_format is not None
             and any(target.id == "pdf" for target in job.targets)
+            and self._registry.find_route(job.source_format.id, "pdf")[0].multi_input
         ]
 
     def combine_selected_into_pdf(self) -> None:
@@ -503,7 +790,7 @@ class MainWindow(QMainWindow):
                 ConversionRequest(
                     job.source,
                     job.target.id,
-                    output_dir or job.source.parent,
+                    output_dir or self._output_dir_for(job.source),
                     dict(job.options),
                     job.extra_sources,
                     preserve_metadata=self.preserve_metadata_box.isChecked(),
@@ -517,6 +804,42 @@ class MainWindow(QMainWindow):
             self._save_settings()
         self._refresh_target_choice()
         self._update_buttons()
+
+    def convert_now(
+        self, paths: Iterable[Path], target_id: str, preset: Preset | None = None
+    ) -> tuple[int, int]:
+        """Convert files next to themselves, with default options, independently of the rest
+        of the list. Returns (jobs started, files that cannot become this format)."""
+        if self._shutting_down:
+            return 0, 0
+        self._forget_old_jobs()
+        active = {job.source for job in self._model.jobs() if job.state in ACTIVE_STATES}
+        items, rejected = [], 0
+        for path in dict.fromkeys(paths):
+            if path in active:
+                continue  # already being converted: a second key press changes nothing
+            job = self._make_job(path)
+            target = next((fmt for fmt in job.targets if fmt.id == target_id), None)
+            if target is None:
+                rejected += 1
+                continue
+            job.target = target
+            route = self._route_of(job)
+            if preset and route:
+                job.options = request_options(preset, route)
+            self._model.add_job(job)
+            request = ConversionRequest(
+                path,
+                target.id,
+                self._output_dir_for(path),
+                dict(job.options),
+                preserve_metadata=self.preserve_metadata_box.isChecked(),
+            )
+            items.append((job, request))
+        self._enqueue(items)
+        self._refresh_target_choice()
+        self._update_buttons()
+        return len(items), rejected
 
     def _enqueue(self, items: list[tuple[Job, ConversionRequest]]) -> None:
         """Plan output file names and queue the jobs, in list order.
@@ -536,6 +859,11 @@ class MainWindow(QMainWindow):
         )
         for (job, request), stem in zip(items, stems, strict=True):
             request = dataclasses.replace(request, output_stem=stem)
+            if request.output_dir != request.source.parent:
+                with contextlib.suppress(OSError):  # the job itself reports the problem
+                    request.output_dir.mkdir(exist_ok=True)
+            if self.settings.originals == "recycle":
+                self._recycle[job.id] = originals.Snapshot.of(request.source)
             self._model.set_state(job.id, JobState.QUEUED, request=request)
             self._queue.submit(job.id)
         self._start_jobs()
@@ -545,7 +873,7 @@ class MainWindow(QMainWindow):
         route = self._route_of(job)
         return PlannedOutput(
             request.output_dir,
-            request.output_stem or request.source.stem,
+            request.output_stem or self._wanted_stem(request.source),
             target.preferred_extension,
             check_disk=not (route and route.multi_output),
         )
@@ -647,13 +975,44 @@ class MainWindow(QMainWindow):
         self._workers.pop(job_id, None)
         try:
             self._model.set_state(job_id, RESULT_STATES[result.status], result=result)
+            self._handle_original(job_id, result)
+            self._batch[0] += result.status is JobStatus.SUCCEEDED
+            self._batch[1] += result.status is JobStatus.FAILED
         finally:
             self._start_jobs()
             if self._queue.is_idle():
+                batch, self._batch = self._batch, [0, 0]
+                self.batch_finished.emit(*batch)
                 self._show_summary()
                 if self._shutting_down:
                     self._finish_shutdown()
             self._update_buttons()
+
+    def _handle_original(self, job_id: int, result: ConversionResult) -> None:
+        if job_id not in self._recycle:
+            return
+        before = self._recycle.pop(job_id)
+        job = self._model.job(job_id)
+        route = self._route_of(job)
+        if result.status is not JobStatus.SUCCEEDED or route is None:
+            return
+        waiting = (JobState.READY, *ACTIVE_STATES)
+        used = any(
+            other.id != job_id and other.state in waiting and job.source in _sources(other)
+            for other in self._model.jobs()
+        )
+        same_kind = profile_of(job.source_format) == profile_of(job.target)
+        reason = originals.keep_reason(
+            result, job.source_format, job.target, same_kind, route, before, used
+        )
+        if reason is None and not _move_to_recycle_bin(job.source):
+            reason = "the Recycle Bin is not available"
+        if reason is None:
+            note = self.tr("The original is in the Recycle Bin.")
+        else:
+            note = self.tr("The original was kept.")
+            logger.info("Kept the original of job %d: %s", job_id, reason)
+        self._model.update_job(job_id, note=note)
 
     def _show_summary(self) -> None:
         # Failed attempts that were retried are history, not open failures.
@@ -680,9 +1039,17 @@ class MainWindow(QMainWindow):
           loop. If a job does not reach a cancellation point within the timeout, close
           anyway; the caller (app.main) then decides how to end the process.
         """
+        stay = self.keep_in_background and self.settings.close_action != "quit"
+        if stay and not self._shutting_down and not self._close_allowed:
+            self._save_settings()
+            event.ignore()
+            self.hide()
+            return
         if self._close_allowed or self._queue.is_idle():
+            self.engines_page.stop()
             self._save_settings()
             event.accept()
+            self.closed.emit()
             return
         event.ignore()
         if self._shutting_down or not self._confirm_stop():
@@ -699,6 +1066,12 @@ class MainWindow(QMainWindow):
             self._finish_shutdown()
         else:
             self._shutdown_timer.start()
+
+    def quit_application(self) -> None:
+        """Really close (tray menu), with the usual question about running jobs."""
+        keep, self.keep_in_background = self.keep_in_background, False
+        if not self.close() and not self._shutting_down:
+            self.keep_in_background = keep  # the user chose to keep running
 
     def _confirm_stop(self) -> bool:
         answer = QMessageBox.question(
@@ -720,14 +1093,17 @@ class MainWindow(QMainWindow):
                 self._queue.running_count,
             )
         self._close_allowed = True
+        self.engines_page.stop()
         self.close()
 
     # --- settings -----------------------------------------------------------
 
     def _restore_settings(self) -> None:
+        self._apply_parallel()
+        self._show_destination()
         if self._settings_store is None:
             return
-        settings = self._settings_store.load()
+        settings = self.settings
         if settings.output_dir and Path(settings.output_dir).is_dir():
             self.output_edit.setText(settings.output_dir)
         if any(fmt.id == settings.preferred_target for fmt in self._registry.formats()):
@@ -742,14 +1118,18 @@ class MainWindow(QMainWindow):
         if self._settings_store is None:
             return
         geometry = bytes(self.saveGeometry().toBase64().data()).decode("ascii")
-        self._settings_store.save(
-            Settings(
-                output_dir=self.output_edit.text().strip(),
-                preferred_target=self._preferred_target or "",
-                window_geometry=geometry,
-                preserve_metadata=self.preserve_metadata_box.isChecked(),
-            )
+        self.update_settings(
+            output_dir=self.output_edit.text().strip(),
+            preferred_target=self._preferred_target or "",
+            window_geometry=geometry,
+            preserve_metadata=self.preserve_metadata_box.isChecked(),
         )
+
+    def update_settings(self, **changes) -> None:
+        """Change some settings and keep the others."""
+        self.settings = dataclasses.replace(self.settings, **changes)
+        if self._settings_store is not None:
+            self._settings_store.save(self.settings)
 
     # --- helpers ------------------------------------------------------------
 
@@ -762,6 +1142,7 @@ class MainWindow(QMainWindow):
 
     def _update_buttons(self) -> None:
         open_for_changes = not self._shutting_down
+        self._stack.setCurrentIndex(1 if self._model.rowCount() else 0)
         selected = [self._model.job_at(row) for row in self._selected_rows()]
         self.add_button.setEnabled(open_for_changes)
         self.convert_button.setEnabled(
@@ -779,3 +1160,37 @@ class MainWindow(QMainWindow):
         )
         self.combine_button.setEnabled(open_for_changes and len(self._combinable_rows()) >= 2)
         self.retry_button.setEnabled(open_for_changes and bool(self._jobs_to_retry()))
+        self.clear_button.setEnabled(
+            open_for_changes
+            and any(
+                job.state in (JobState.SUCCEEDED, JobState.FAILED, JobState.CANCELLED)
+                or job.state is JobState.UNSUPPORTED
+                for job in self._model.jobs()
+            )
+        )
+        for button in (
+            self.remove_button,
+            self.cancel_button,
+            self.retry_button,
+            self.combine_button,
+            self.clear_button,
+        ):
+            button.setVisible(button.isEnabled())
+
+
+def _sources(job: Job) -> tuple[Path, ...]:
+    return (job.source, *job.extra_sources)
+
+
+def _drive_type(root: str) -> int:
+    return ctypes.windll.kernel32.GetDriveTypeW(root)
+
+
+def _move_to_recycle_bin(path: Path) -> bool:
+    """Never deletes permanently: network and removable drives have no Recycle Bin, and Qt
+    refuses the operation if Windows would delete the file instead."""
+    if os.name == "nt":
+        root = os.path.splitdrive(os.path.abspath(path))[0] + "\\"
+        if _drive_type(root) != 3:  # fixed disk
+            return False
+    return QFile(str(path)).moveToTrash()
