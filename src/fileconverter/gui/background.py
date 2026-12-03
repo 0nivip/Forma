@@ -16,13 +16,13 @@ from PySide6.QtWidgets import QMenu, QMessageBox, QSystemTrayIcon
 from fileconverter.core.errors import ConversionError
 from fileconverter.core.formats import Format
 from fileconverter.core.registry import FormatRegistry
-from fileconverter.gui.hotkey import GlobalHotkey, initial_hotkey, is_usable
+from fileconverter.gui.hotkey import OFF, GlobalHotkey, initial_hotkey, is_usable
 from fileconverter.gui.icons import app_icon
 from fileconverter.gui.main_window import MainWindow
 from fileconverter.gui.profiles import PRESET, WheelConfig, wheel_items
 from fileconverter.gui.radial_menu import RadialMenu, cursor_position, left_button_down
 from fileconverter.gui.tap import TAP_KEYS
-from fileconverter.infrastructure import explorer
+from fileconverter.infrastructure import explorer, paths
 
 logger = logging.getLogger(__name__)
 
@@ -220,8 +220,12 @@ class BackgroundController(QObject):
 
     def _update_hotkey_texts(self) -> None:
         self._window.shortcuts_page.show_state(self.hotkey_text, self.hotkey_ok)
-        self._window.drop_zone.set_hotkey(self.hotkey_text if self.hotkey_ok else "")
-        state = self.hotkey_text if self.hotkey_ok else self.tr("hotkey unavailable")
+        off = self.hotkey_text == OFF
+        self._window.drop_zone.set_hotkey(self.hotkey_text if self.hotkey_ok and not off else "")
+        if off:
+            state = self.tr("Orbit is off")
+        else:
+            state = self.hotkey_text if self.hotkey_ok else self.tr("hotkey unavailable")
         self.tray.setToolTip(f"Forma – {state}")
 
     def _notify(self, text: str) -> None:
@@ -315,6 +319,36 @@ class BackgroundController(QObject):
         self._window.show_page("general")
         self.show_window()
 
+    def show_intro(self) -> QMessageBox | None:
+        """Once, at the first start: which key Forma reacts to, and that the user can change
+        it or turn it off. Shown even when Windows started Forma in the background."""
+        self._window.update_settings(intro_seen=True)
+        if self.hotkey_text == OFF or not self.hotkey_ok:
+            return None
+        self.show_window()
+        box = QMessageBox(self._window)
+        box.setWindowTitle("Forma")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(self.tr("{0} opens Orbit.").format(self.hotkey_text))
+        box.setInformativeText(
+            self.tr(
+                "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer "
+                "with the formats these files can become. Forma reacts only to this key and does "
+                "not record or send anything you type. You can choose another key or turn it off "
+                "at any time under Shortcuts."
+            ).format(self.hotkey_text)
+        )
+        box.addButton(self.tr("Got it"), QMessageBox.ButtonRole.AcceptRole)
+        change = box.addButton(self.tr("Change or turn off"), QMessageBox.ButtonRole.ActionRole)
+        box.buttonClicked.connect(lambda button: button is change and self._open_shortcuts())
+        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        box.open()
+        return box
+
+    def _open_shortcuts(self) -> None:
+        self._window.show_page("shortcuts")
+        self.show_window()
+
     def _on_recording(self, active: bool) -> None:
         # Windows would deliver the registered combination to us, never to the key field.
         if active:
@@ -347,6 +381,15 @@ class BackgroundController(QObject):
     def _set_autostart(self, enabled: bool) -> None:
         try:
             set_autostart(enabled)
+        except AutostartBlocked:
+            logger.info("The startup task was switched off by the user")
+            self._notify(
+                self.tr(
+                    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → "
+                    "Startup."
+                )
+            )
+            self._window.general_page.autostart_box.setChecked(autostart_enabled())
         except OSError:
             logger.warning("Cannot change autostart", exc_info=True)
             self._notify(self.tr("Windows refused to change the autostart setting."))
@@ -359,6 +402,54 @@ class BackgroundController(QObject):
 
 
 # --- autostart (per user, off unless the user enables it) ------------------------
+#
+# The installed program uses the Run key of the user. A program from an MSIX package (the
+# Microsoft Store version) cannot: Windows keeps its registry writes inside the package.
+# It uses the startup task declared in packaging/msix/AppxManifest.xml instead, which
+# the user also sees and can switch off in Task Manager and Settings → Apps → Startup.
+
+STARTUP_TASK = "FormaStartup"
+_STARTUP_ACTIVATION = 1020  # ActivationKind.StartupTask
+
+
+class AutostartBlocked(OSError):
+    """The user switched the startup task off in Windows; only they can switch it on."""
+
+
+def is_packaged() -> bool:
+    """True when Forma runs from an MSIX package, i.e. it has a package identity."""
+    return paths.package_family() is not None
+
+
+def _run_winrt(make_operation):
+    import asyncio
+
+    async def wait():
+        return await make_operation()
+
+    return asyncio.run(wait())
+
+
+def _startup_task():
+    from winrt.windows.applicationmodel import StartupTask
+
+    return _run_winrt(lambda: StartupTask.get_async(STARTUP_TASK))
+
+
+def started_by_windows() -> bool:
+    """Started at sign-in: by the Run key (it adds the flag) or by the startup task."""
+    if BACKGROUND_FLAG in sys.argv[1:]:
+        return True
+    if not is_packaged():
+        return False
+    try:
+        from winrt.windows.applicationmodel import AppInstance
+
+        arguments = AppInstance.get_activated_event_args()
+        return arguments is not None and int(arguments.kind) == _STARTUP_ACTIVATION
+    except Exception:
+        logger.warning("Cannot tell how the package was started", exc_info=True)
+        return False
 
 
 def autostart_command() -> str:
@@ -371,6 +462,15 @@ def autostart_command() -> str:
 def autostart_enabled() -> bool:
     if os.name != "nt":
         return False
+    if is_packaged():
+        from winrt.windows.applicationmodel import StartupTaskState
+
+        try:
+            state = _startup_task().state
+        except OSError:
+            logger.warning("Cannot read the startup task", exc_info=True)
+            return False
+        return state in (StartupTaskState.ENABLED, StartupTaskState.ENABLED_BY_POLICY)
     import winreg
 
     try:
@@ -381,6 +481,17 @@ def autostart_enabled() -> bool:
 
 
 def set_autostart(enabled: bool) -> None:
+    if is_packaged():
+        from winrt.windows.applicationmodel import StartupTaskState
+
+        task = _startup_task()
+        if not enabled:
+            task.disable()
+            return
+        state = _run_winrt(task.request_enable_async)
+        if state not in (StartupTaskState.ENABLED, StartupTaskState.ENABLED_BY_POLICY):
+            raise AutostartBlocked(f"startup task: {state!r}")
+        return
     import winreg
 
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:

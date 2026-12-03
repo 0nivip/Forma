@@ -259,6 +259,14 @@ TEXTS = {
     "AVIF quality: High 85, Balanced 65, Smaller file 45. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "AVIF の品質：高 85、バランス 65、小さいファイル 45。プリセットは品質を設定します。品質を変えると「カスタム」に戻ります。",
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG の品質：高 92、バランス 82、小さいファイル 65。プリセットは品質を設定します。品質を変えると「カスタム」に戻ります。",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP の品質：高 90、バランス 80、小さいファイル 60。プリセットは品質を設定します。品質を変えると「カスタム」に戻ります。",
+    # MSIX: key switched off, first start, startup task
+    "Off": "オフ",
+    "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Orbit を開くキーはなく、Forma はキーボードを監視しません。このウィンドウでは引き続き変換できます。",
+    "Orbit is off": "Orbit はオフ",
+    "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer with the formats these files can become. Forma reacts only to this key and does not record or send anything you type. You can choose another key or turn it off at any time under Shortcuts.": "エクスプローラーでファイルを選んで {0} を押すと、マウスポインターの位置に Orbit が開き、変換できる形式が表示されます。Forma が反応するのはこのキーだけで、入力内容を記録したり送信したりすることはありません。「キー」でいつでも別のキーに変えたり、オフにしたりできます。",
+    "Got it": "わかりました",
+    "Change or turn off": "変更またはオフ",
+    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → Startup.": "Windows で自動起動がオフになっています。設定 → アプリ → スタートアップ で Forma をオンにしてください。",
 }
 
 # Messages of the engines: regular expression, translation with the groups.

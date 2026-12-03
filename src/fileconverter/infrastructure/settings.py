@@ -40,6 +40,7 @@ class Settings:
     accent: str = ""
     wheel: str = ""  # arrangement of the radial menu and presets (JSON, see gui/profiles.py)
     language: str = ""  # "ru", "en" or "" for the language of Windows
+    intro_seen: bool = False  # the first start has explained the key that opens Orbit
 
     @classmethod
     def from_dict(cls, data: dict) -> "Settings":

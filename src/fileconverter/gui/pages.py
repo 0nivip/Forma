@@ -32,7 +32,7 @@ from fileconverter import __version__
 from fileconverter.core.models import ChoiceOption, IntOption, Option, OptionValue
 from fileconverter.core.registry import FormatRegistry
 from fileconverter.gui import profiles, theme
-from fileconverter.gui.hotkey import DEFAULT_HOTKEY
+from fileconverter.gui.hotkey import DEFAULT_HOTKEY, OFF
 from fileconverter.gui.languages import LANGUAGES
 from fileconverter.gui.profiles import MAX_ITEMS, MAX_NAME, MAX_PRESETS, PRESET, Preset, WheelConfig
 from fileconverter.gui.tap import TAP_KEYS
@@ -631,6 +631,7 @@ class ShortcutsPage(Page):
     def __init__(self) -> None:
         super().__init__(QObject().tr("Shortcuts"))
         choices = [("Ctrl", "Ctrl"), ("Shift", "Shift"), ("keys", self.tr("Own keys"))]
+        choices.append((OFF, self.tr("Off")))
         self.mode = Segmented(choices, DEFAULT_HOTKEY)
         self.mode.chosen.connect(self._choose_mode)
         self.edit = HotkeyEdit()
@@ -685,10 +686,10 @@ class ShortcutsPage(Page):
         self.body.addStretch()
 
     def _show_mode(self) -> None:
-        keys = self.mode.value() == "keys"
-        self.keys_row.setVisible(keys)
-        self.keys_hint.setVisible(keys)
-        self.tap_hint.setVisible(not keys)
+        mode = self.mode.value()
+        self.keys_row.setVisible(mode == "keys")
+        self.keys_hint.setVisible(mode == "keys")
+        self.tap_hint.setVisible(mode in TAP_KEYS)
 
     def _choose_mode(self, mode: str) -> None:
         self._show_mode()
@@ -696,14 +697,22 @@ class ShortcutsPage(Page):
             self.submitted.emit(mode)
 
     def show_state(self, hotkey: str, working: bool) -> None:
-        if hotkey in TAP_KEYS:
+        if hotkey in TAP_KEYS or hotkey == OFF:
             self.mode.set_value(hotkey)
         else:
             self.mode.set_value("keys")
             self.edit.setKeySequence(QKeySequence(hotkey))
         self._show_mode()
-        text = self.tr("{0} opens Orbit.") if working else self.tr("{0} is not available.")
-        self.status.setText(text.format(hotkey))
+        if hotkey == OFF:
+            text = self.tr(
+                "No key opens Orbit, and Forma does not listen to the keyboard. Files can still "
+                "be converted in this window."
+            )
+        elif working:
+            text = self.tr("{0} opens Orbit.").format(hotkey)
+        else:
+            text = self.tr("{0} is not available.").format(hotkey)
+        self.status.setText(text)
 
 
 class ThemePage(Page):

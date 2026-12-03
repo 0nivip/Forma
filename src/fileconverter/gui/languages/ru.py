@@ -425,6 +425,14 @@ TEXTS = {
         "Качество WEBP: высокое 90, среднее 80, маленький файл 60. Выбор меняет поле "
         "«Качество», а ручное изменение возвращает «Свой»."
     ),
+    # MSIX: key switched off, first start, startup task
+    "Off": "Выключено",
+    "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Ни одна клавиша не открывает Орбиту, и Forma не следит за клавиатурой. Конвертировать файлы можно в этом окне.",
+    "Orbit is off": "Орбита выключена",
+    "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer with the formats these files can become. Forma reacts only to this key and does not record or send anything you type. You can choose another key or turn it off at any time under Shortcuts.": "Выделите файлы в Проводнике и нажмите {0}: у указателя мыши откроется Орбита с форматами, в которые их можно превратить. Forma реагирует только на эту клавишу и не записывает и не отправляет то, что вы печатаете. Выбрать другую клавишу или выключить её можно в любой момент в разделе «Клавиши».",
+    "Got it": "Понятно",
+    "Change or turn off": "Изменить или выключить",
+    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → Startup.": "Автозапуск выключен в Windows. Включите Forma в разделе Параметры → Приложения → Автозагрузка.",
 }
 
 # Messages of the engines: regular expression, translation with the groups.

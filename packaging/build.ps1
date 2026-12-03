@@ -12,7 +12,7 @@ if ($LASTEXITCODE -ne 0) { throw "Version failed" }
 & $python -m PyInstaller --noconfirm --clean --onedir --windowed `
     --icon "$PWD\build\forma.ico" --version-file "$PWD\build\version_info.txt" `
     --name Forma --paths src --specpath build --distpath dist --workpath build `
-    --collect-all pypdfium2 --collect-all pypdfium2_raw `
+    --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all winrt `
     --exclude-module tkinter --exclude-module pytest --exclude-module PySide6.QtQml `
     packaging\forma_gui.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }

@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 # dragging with Shift moves files, and five taps of Shift open the Sticky Keys dialog.
 DEFAULT_HOTKEY = "Ctrl"
 OLD_DEFAULT = "Ctrl+Alt+Space"
+OFF = "off"  # no key opens Orbit; the window and the tray still work
 _WM_HOTKEY = 0x0312
 _HOTKEY_ID = 0x464D
 _MOD_NOREPEAT = 0x4000
@@ -59,7 +60,7 @@ def parse_hotkey(text: str) -> tuple[int, int] | None:
 
 
 def is_usable(text: str) -> bool:
-    return text in TAP_KEYS or parse_hotkey(text) is not None
+    return text == OFF or text in TAP_KEYS or parse_hotkey(text) is not None
 
 
 def initial_hotkey(trigger: str, old: str) -> str:
@@ -80,6 +81,8 @@ class GlobalHotkey(QAbstractNativeEventFilter):
     def register(self, text: str) -> bool:
         """Replace the current hotkey; False if it is invalid or used by another program."""
         self.unregister()
+        if text == OFF:
+            return True  # nothing is listened to
         if text in TAP_KEYS:
             return self._tap.start(text)
         parsed = parse_hotkey(text)

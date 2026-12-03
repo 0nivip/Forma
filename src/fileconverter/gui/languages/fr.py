@@ -259,6 +259,14 @@ TEXTS = {
     "AVIF quality: High 85, Balanced 65, Smaller file 45. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "Qualité AVIF : haute 85, équilibrée 65, fichier réduit 45. Un préréglage fixe la qualité ; la modifier revient à « Personnalisé ».",
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "Qualité JPEG : haute 92, équilibrée 82, fichier réduit 65. Un préréglage fixe la qualité ; la modifier revient à « Personnalisé ».",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "Qualité WEBP : haute 90, équilibrée 80, fichier réduit 60. Un préréglage fixe la qualité ; la modifier revient à « Personnalisé ».",
+    # MSIX: key switched off, first start, startup task
+    "Off": "Désactivée",
+    "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Aucune touche n’ouvre Orbit, et Forma n’écoute pas le clavier. Vous pouvez toujours convertir des fichiers dans cette fenêtre.",
+    "Orbit is off": "Orbit désactivé",
+    "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer with the formats these files can become. Forma reacts only to this key and does not record or send anything you type. You can choose another key or turn it off at any time under Shortcuts.": "Sélectionnez des fichiers dans l’Explorateur de fichiers et appuyez sur {0} : Orbit s’ouvre près du pointeur avec les formats possibles pour ces fichiers. Forma ne réagit qu’à cette touche et n’enregistre ni n’envoie rien de ce que vous tapez. Vous pouvez choisir une autre touche ou la désactiver à tout moment dans « Touches ».",
+    "Got it": "Compris",
+    "Change or turn off": "Modifier ou désactiver",
+    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → Startup.": "Le démarrage automatique a été désactivé dans Windows. Activez Forma dans Paramètres → Applications → Démarrage.",
 }
 
 # Messages of the engines: regular expression, translation with the groups.

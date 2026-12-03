@@ -259,6 +259,14 @@ TEXTS = {
     "AVIF quality: High 85, Balanced 65, Smaller file 45. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "AVIF 质量：高 85，均衡 65，较小文件 45。选择预设会设置质量；自行更改质量则切换回“自定义”。",
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG 质量：高 92，均衡 82，较小文件 65。选择预设会设置质量；自行更改质量则切换回“自定义”。",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP 质量：高 90，均衡 80，较小文件 60。选择预设会设置质量；自行更改质量则切换回“自定义”。",
+    # MSIX: key switched off, first start, startup task
+    "Off": "关闭",
+    "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "没有按键会打开 Orbit，Forma 也不会监听键盘。仍可在此窗口中转换文件。",
+    "Orbit is off": "Orbit 已关闭",
+    "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer with the formats these files can become. Forma reacts only to this key and does not record or send anything you type. You can choose another key or turn it off at any time under Shortcuts.": "在文件资源管理器中选择文件并按 {0}：Orbit 会在鼠标指针处打开，显示这些文件可转换的格式。Forma 只响应这个按键，不会记录或发送你输入的任何内容。你可以随时在“快捷键”中更换按键或将其关闭。",
+    "Got it": "知道了",
+    "Change or turn off": "更改或关闭",
+    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → Startup.": "Windows 中已关闭开机启动。请在 设置 → 应用 → 启动 中打开 Forma。",
 }
 
 # Messages of the engines: regular expression, translation with the groups.

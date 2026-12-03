@@ -12,10 +12,10 @@ from fileconverter import __version__
 from fileconverter.app import build_registry, reload_engines
 from fileconverter.gui import i18n, icons, theme
 from fileconverter.gui.background import (
-    BACKGROUND_FLAG,
     QUIT_FLAG,
     BackgroundController,
     SingleInstance,
+    started_by_windows,
 )
 from fileconverter.gui.main_window import MainWindow
 from fileconverter.infrastructure import paths
@@ -94,8 +94,10 @@ def main() -> int:
         # Without a tray a hidden window could never be reached again.
         instance.activated.connect(window.showNormal)
         window.nav["shortcuts"].hide()
-    if controller is None or BACKGROUND_FLAG not in sys.argv[1:]:
+    if controller is None or not started_by_windows():
         window.show()
+    if controller is not None and not window.settings.intro_seen:
+        controller.show_intro()
     exit_code = app.exec()
     if controller is not None:
         controller.close()

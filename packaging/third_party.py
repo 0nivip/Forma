@@ -11,6 +11,18 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 PACKAGES = ("pillow", "mammoth", "openpyxl", "et_xmlfile", "pypdfium2")
+# pywinrt: the startup task of the Microsoft Store version (all of them are bundled).
+PACKAGES += tuple(
+    f"winrt-{name}"
+    for name in (
+        "runtime",
+        "Windows.ApplicationModel",
+        "Windows.ApplicationModel.Activation",
+        "Windows.Foundation",
+        "Windows.Foundation.Collections",
+        "Windows.Storage.Streams",
+    )
+)
 QT_NOTICE = """Qt 6, PySide6 and Shiboken6 (The Qt Company Ltd.) are used under the GNU
 Lesser General Public
 License, version 3 (LGPL-3.0.txt, which refers to GPL-3.0.txt).
