@@ -259,6 +259,19 @@ TEXTS = {
     "AVIF quality: High 85, Balanced 65, Smaller file 45. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "Calidad AVIF: alta 85, equilibrada 65, archivo pequeño 45. El preajuste fija la calidad; si la cambias, pasa a «Personalizado».",
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "Calidad JPEG: alta 92, equilibrada 82, archivo pequeño 65. El preajuste fija la calidad; si la cambias, pasa a «Personalizado».",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "Calidad WEBP: alta 90, equilibrada 80, archivo pequeño 60. El preajuste fija la calidad; si la cambias, pasa a «Personalizado».",
+    # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "Versión de GitHub",
+    "Not in the Microsoft Store version": "No está en la versión de Microsoft Store",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Los archivos de Word, Excel y PowerPoint necesitan un entorno protegido que todavía no funciona dentro de una app de Microsoft Store. La versión de Forma de GitHub sí los convierte.",
+    "Back": "Atrás",
+    "Next": "Siguiente",
+    "Off": "Desactivada",
+    "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Ninguna tecla abre Orbit y Forma no escucha el teclado. Puedes seguir convirtiendo archivos en esta ventana.",
+    "Orbit is off": "Orbit desactivado",
+    "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer with the formats these files can become. Forma reacts only to this key and does not record or send anything you type. You can choose another key or turn it off at any time under Shortcuts.": "Selecciona archivos en el Explorador de archivos y pulsa {0}: Orbit se abre junto al puntero con los formatos a los que se pueden convertir. Forma solo reacciona a esta tecla y no registra ni envía nada de lo que escribes. Puedes elegir otra tecla o desactivarla en cualquier momento en «Teclas».",
+    "Got it": "Entendido",
+    "Change or turn off": "Cambiar o desactivar",
+    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → Startup.": "El inicio automático se desactivó en Windows. Activa Forma en Configuración → Aplicaciones → Inicio.",
 }
 
 # Messages of the engines: regular expression, translation with the groups.

@@ -12,6 +12,7 @@ Forma in the folder `licenses`.
 | [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) with [PDFium](https://pdfium.googlesource.com/pdfium/) | Apache-2.0 / BSD-3-Clause | PDF |
 | [mammoth](https://github.com/mwilliamson/python-mammoth), [cobble](https://github.com/mwilliamson/python-cobble) | BSD-2-Clause | DOCX |
 | [openpyxl](https://openpyxl.readthedocs.io), et-xmlfile | MIT | XLSX |
+| [pywinrt](https://github.com/pywinrt/pywinrt) (winrt-runtime and Windows.* projections) | MIT | Start with Windows in the Microsoft Store version |
 | [Python](https://www.python.org) with OpenSSL, libffi, zlib and others | PSF-2.0 and others | Everything |
 | [PyInstaller](https://pyinstaller.org) (start program) | GPL-2.0-or-later with an exception for bundled programs | Packaging |
 | [Inno Setup](https://jrsoftware.org) (installer) | Inno Setup License | Installation |

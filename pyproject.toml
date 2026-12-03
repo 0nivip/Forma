@@ -19,6 +19,11 @@ dependencies = [
     "openpyxl>=3.1.5",
     # PDF rendering and creation (ctypes bindings to the bundled PDFium library).
     "pypdfium2>=5.0",
+    # Autostart of the MSIX (Microsoft Store) version: Windows.ApplicationModel.StartupTask.
+    "winrt-runtime>=3.0; sys_platform == 'win32'",
+    "winrt-Windows.ApplicationModel>=3.0; sys_platform == 'win32'",
+    "winrt-Windows.ApplicationModel.Activation>=3.0; sys_platform == 'win32'",
+    "winrt-Windows.Foundation>=3.0; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

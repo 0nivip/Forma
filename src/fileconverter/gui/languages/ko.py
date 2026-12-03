@@ -259,6 +259,19 @@ TEXTS = {
     "AVIF quality: High 85, Balanced 65, Smaller file 45. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "AVIF 품질: 고품질 85, 균형 65, 작은 파일 45. 프리셋은 품질을 설정하며, 품질을 직접 바꾸면 ‘사용자 지정’으로 돌아갑니다.",
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG 품질: 고품질 92, 균형 82, 작은 파일 65. 프리셋은 품질을 설정하며, 품질을 직접 바꾸면 ‘사용자 지정’으로 돌아갑니다.",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP 품질: 고품질 90, 균형 80, 작은 파일 60. 프리셋은 품질을 설정하며, 품질을 직접 바꾸면 ‘사용자 지정’으로 돌아갑니다.",
+    # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "GitHub 버전",
+    "Not in the Microsoft Store version": "Microsoft Store 버전에는 없음",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Word, Excel, PowerPoint 파일에는 보호된 환경이 필요하지만 Microsoft Store 앱에서는 아직 작동하지 않습니다. GitHub 버전의 Forma는 변환할 수 있습니다.",
+    "Back": "이전",
+    "Next": "다음",
+    "Off": "끄기",
+    "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Orbit을 여는 키가 없으며 Forma는 키보드를 감지하지 않습니다. 이 창에서는 계속 파일을 변환할 수 있습니다.",
+    "Orbit is off": "Orbit 꺼짐",
+    "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer with the formats these files can become. Forma reacts only to this key and does not record or send anything you type. You can choose another key or turn it off at any time under Shortcuts.": "파일 탐색기에서 파일을 선택하고 {0} 키를 누르면 마우스 포인터 위치에 Orbit이 열리고 변환할 수 있는 형식이 표시됩니다. Forma는 이 키에만 반응하며 입력 내용을 기록하거나 보내지 않습니다. 언제든지 '단축키'에서 다른 키를 고르거나 끌 수 있습니다.",
+    "Got it": "확인",
+    "Change or turn off": "변경 또는 끄기",
+    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → Startup.": "Windows에서 자동 시작이 꺼져 있습니다. 설정 → 앱 → 시작 프로그램에서 Forma를 켜세요.",
 }
 
 # Messages of the engines: regular expression, translation with the groups.

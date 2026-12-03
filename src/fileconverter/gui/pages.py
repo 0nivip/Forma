@@ -32,17 +32,18 @@ from fileconverter import __version__
 from fileconverter.core.models import ChoiceOption, IntOption, Option, OptionValue
 from fileconverter.core.registry import FormatRegistry
 from fileconverter.gui import profiles, theme
-from fileconverter.gui.hotkey import DEFAULT_HOTKEY
+from fileconverter.gui.hotkey import DEFAULT_HOTKEY, OFF
 from fileconverter.gui.languages import LANGUAGES
 from fileconverter.gui.profiles import MAX_ITEMS, MAX_NAME, MAX_PRESETS, PRESET, Preset, WheelConfig
 from fileconverter.gui.tap import TAP_KEYS
 from fileconverter.gui.wheel_paint import MARGIN, OUTER, PAGE_SIZE, paint_wheel, segment_at
 from fileconverter.gui.widgets import ComboBox, Segmented, Switch, heading, set_icon
 from fileconverter.infrastructure import engines, paths
-from fileconverter.infrastructure.libreoffice import SUPPORTED_VERSION
+from fileconverter.infrastructure.libreoffice import SUPPORTED_VERSION, office_possible
 from fileconverter.infrastructure.settings import Settings
 
 GITHUB_URL = "https://github.com/0nivip/Forma"
+RELEASES = f"{GITHUB_URL}/releases/latest"
 # Pages to support the project, e.g. ("Boosty", "https://..."). While there are none, the
 # button is hidden; with several, it opens a menu.
 SUPPORT_LINKS: tuple[tuple[str, str], ...] = (  # the same pages as in .github/FUNDING.yml
@@ -631,6 +632,7 @@ class ShortcutsPage(Page):
     def __init__(self) -> None:
         super().__init__(QObject().tr("Shortcuts"))
         choices = [("Ctrl", "Ctrl"), ("Shift", "Shift"), ("keys", self.tr("Own keys"))]
+        choices.append((OFF, self.tr("Off")))
         self.mode = Segmented(choices, DEFAULT_HOTKEY)
         self.mode.chosen.connect(self._choose_mode)
         self.edit = HotkeyEdit()
@@ -685,10 +687,10 @@ class ShortcutsPage(Page):
         self.body.addStretch()
 
     def _show_mode(self) -> None:
-        keys = self.mode.value() == "keys"
-        self.keys_row.setVisible(keys)
-        self.keys_hint.setVisible(keys)
-        self.tap_hint.setVisible(not keys)
+        mode = self.mode.value()
+        self.keys_row.setVisible(mode == "keys")
+        self.keys_hint.setVisible(mode == "keys")
+        self.tap_hint.setVisible(mode in TAP_KEYS)
 
     def _choose_mode(self, mode: str) -> None:
         self._show_mode()
@@ -696,14 +698,22 @@ class ShortcutsPage(Page):
             self.submitted.emit(mode)
 
     def show_state(self, hotkey: str, working: bool) -> None:
-        if hotkey in TAP_KEYS:
+        if hotkey in TAP_KEYS or hotkey == OFF:
             self.mode.set_value(hotkey)
         else:
             self.mode.set_value("keys")
             self.edit.setKeySequence(QKeySequence(hotkey))
         self._show_mode()
-        text = self.tr("{0} opens Orbit.") if working else self.tr("{0} is not available.")
-        self.status.setText(text.format(hotkey))
+        if hotkey == OFF:
+            text = self.tr(
+                "No key opens Orbit, and Forma does not listen to the keyboard. Files can still "
+                "be converted in this window."
+            )
+        elif working:
+            text = self.tr("{0} opens Orbit.").format(hotkey)
+        else:
+            text = self.tr("{0} is not available.").format(hotkey)
+        self.status.setText(text)
 
 
 class ThemePage(Page):
@@ -988,29 +998,33 @@ class EnginesPage(Page):
                 self.message,
             )
         )
+        self.office_possible = office_possible()
         site = QPushButton(self.tr("Website"))
         site.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl("https://www.libreoffice.org/download/"))
         )
         again = QPushButton(self.tr("Check again"))
         again.clicked.connect(self.changed)
+        self.github_button = QPushButton(self.tr("Version from GitHub"))
+        self.github_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(RELEASES)))
         office_row = QHBoxLayout()
         office_row.addWidget(heading("LibreOffice"))
         office_row.addStretch()
-        office_row.addWidget(site)
-        office_row.addWidget(again)
-        self.body.addWidget(
-            card(
-                office_row,
-                self.office_state,
-                muted(
-                    self.tr(
-                        "Word, Excel and PowerPoint files with their original layout. It runs in "
-                        "a sandbox without network and without access to your files."
-                    )
-                ),
+        if self.office_possible:
+            office_row.addWidget(site)
+            office_row.addWidget(again)
+            about_office = self.tr(
+                "Word, Excel and PowerPoint files with their original layout. It runs in "
+                "a sandbox without network and without access to your files."
             )
-        )
+        else:  # the Microsoft Store version, see libreoffice.office_possible()
+            office_row.addWidget(self.github_button)
+            about_office = self.tr(
+                "Word, Excel and PowerPoint files need a protected environment that does not "
+                "work inside a Microsoft Store app yet. The version of Forma from GitHub "
+                "converts them."
+            )
+        self.body.addWidget(card(office_row, self.office_state, muted(about_office)))
         self.body.addStretch()
         self.install_button.clicked.connect(self.install)
         self.cancel_button.clicked.connect(self.cancel)
@@ -1024,6 +1038,8 @@ class EnginesPage(Page):
             missing = self.tr("Version {0} is not supported, {1}x is needed.").format(
                 office_found, SUPPORTED_VERSION
             )
+        if not self.office_possible:
+            missing = self.tr("Not in the Microsoft Store version")
         self._set(self.office_state, office, missing)
         own = engines.ffmpeg_dir().exists()
         self.install_button.setVisible(not ffmpeg and self._task is None)

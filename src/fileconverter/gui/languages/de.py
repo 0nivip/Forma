@@ -259,6 +259,19 @@ TEXTS = {
     "AVIF quality: High 85, Balanced 65, Smaller file 45. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "AVIF-Qualität: hoch 85, ausgewogen 65, kleinere Datei 45. Ein Profil setzt die Qualität; eigene Änderungen wechseln zu „Eigenes“.",
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG-Qualität: hoch 92, ausgewogen 82, kleinere Datei 65. Ein Profil setzt die Qualität; eigene Änderungen wechseln zu „Eigenes“.",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP-Qualität: hoch 90, ausgewogen 80, kleinere Datei 60. Ein Profil setzt die Qualität; eigene Änderungen wechseln zu „Eigenes“.",
+    # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "Version von GitHub",
+    "Not in the Microsoft Store version": "Nicht in der Microsoft Store-Version",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Word-, Excel- und PowerPoint-Dateien brauchen eine geschützte Umgebung, die in einer Microsoft Store-App noch nicht funktioniert. Die Version von Forma auf GitHub wandelt sie um.",
+    "Back": "Zurück",
+    "Next": "Weiter",
+    "Off": "Aus",
+    "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Keine Taste öffnet Orbit, und Forma beachtet die Tastatur nicht. Dateien lassen sich weiterhin in diesem Fenster umwandeln.",
+    "Orbit is off": "Orbit ist aus",
+    "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer with the formats these files can become. Forma reacts only to this key and does not record or send anything you type. You can choose another key or turn it off at any time under Shortcuts.": "Wählen Sie Dateien im Explorer aus und drücken Sie {0}: Orbit öffnet sich am Mauszeiger mit den Formaten, in die sich diese Dateien umwandeln lassen. Forma reagiert nur auf diese Taste und speichert oder sendet nichts, was Sie tippen. Unter „Tasten“ können Sie jederzeit eine andere Taste wählen oder sie ausschalten.",
+    "Got it": "Verstanden",
+    "Change or turn off": "Ändern oder ausschalten",
+    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → Startup.": "Der Autostart wurde in Windows ausgeschaltet. Schalten Sie Forma unter Einstellungen → Apps → Autostart ein.",
 }
 
 # Messages of the engines: regular expression, translation with the groups.

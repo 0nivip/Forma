@@ -5,6 +5,7 @@ import ctypes
 import logging
 import os
 import sys
+import time
 from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
@@ -16,13 +17,14 @@ from PySide6.QtWidgets import QMenu, QMessageBox, QSystemTrayIcon
 from fileconverter.core.errors import ConversionError
 from fileconverter.core.formats import Format
 from fileconverter.core.registry import FormatRegistry
-from fileconverter.gui.hotkey import GlobalHotkey, initial_hotkey, is_usable
+from fileconverter.gui.hotkey import OFF, GlobalHotkey, initial_hotkey, is_usable
 from fileconverter.gui.icons import app_icon
 from fileconverter.gui.main_window import MainWindow
 from fileconverter.gui.profiles import PRESET, WheelConfig, wheel_items
 from fileconverter.gui.radial_menu import RadialMenu, cursor_position, left_button_down
 from fileconverter.gui.tap import TAP_KEYS
-from fileconverter.infrastructure import explorer
+from fileconverter.gui.welcome import KeyStep, WelcomeDialog
+from fileconverter.infrastructure import explorer, paths
 
 logger = logging.getLogger(__name__)
 
@@ -53,17 +55,40 @@ class SingleInstance(QObject):
         self._mutex = None
 
     def acquire(self) -> bool:
-        socket = QLocalSocket()
-        socket.connectToServer(self._name)
-        if socket.waitForConnected(500):
-            socket.disconnectFromServer()
+        """True for the first program. The named mutex decides: Windows creates it
+        atomically, so of two programs started at the same moment exactly one gets it. A
+        later one asks the first to show its window and returns False."""
+        self._mutex, existed = _create_mutex(self._name)
+        if existed:
+            self._release_mutex()
+            self._wake_first()
             return False
         for server, name in ((self._server, self._name), (self._quit_server, self._quit_name)):
             QLocalServer.removeServer(name)
             if not server.listen(name):
                 logger.warning("Cannot listen for other instances: %s", server.errorString())
-        self._mutex = _create_mutex(self._name)
         return True
+
+    def _wake_first(self) -> None:
+        # Windows lets only the program the user has just started take the foreground.
+        # This one gives that right away, so the first program can bring its window up.
+        allow_foreground()
+        deadline = time.monotonic() + WAKE_TIMEOUT_S  # the first may still be starting
+        while True:
+            socket = QLocalSocket()
+            socket.connectToServer(self._name)
+            if socket.waitForConnected(100):
+                socket.disconnectFromServer()
+                return
+            if time.monotonic() > deadline:
+                logger.warning("The running program did not answer")
+                return
+            time.sleep(0.1)
+
+    def _release_mutex(self) -> None:
+        if self._mutex:
+            ctypes.windll.kernel32.CloseHandle(self._mutex)
+            self._mutex = None
 
     @property
     def _quit_name(self) -> str:
@@ -88,19 +113,30 @@ class SingleInstance(QObject):
     def close(self) -> None:
         self._server.close()
         self._quit_server.close()
-        if self._mutex:
-            ctypes.windll.kernel32.CloseHandle(self._mutex)
-            self._mutex = None
+        self._release_mutex()
+
+
+WAKE_TIMEOUT_S = 5.0
+_ERROR_ALREADY_EXISTS = 183
+_ASFW_ANY = 0xFFFFFFFF
 
 
 def _create_mutex(name: str):
-    """Tells the installer that Forma is running. It exists exactly as long as the process."""
+    """(handle, existed). The mutex also tells the installer that Forma is running; it
+    exists exactly as long as a process that holds it."""
     if os.name != "nt":
-        return None
-    kernel32 = ctypes.windll.kernel32
+        return None, False
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = wintypes.HANDLE
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    return kernel32.CreateMutexW(None, False, name)
+    kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    ctypes.windll.kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.CreateMutexW(None, False, name)
+    return handle, ctypes.get_last_error() == _ERROR_ALREADY_EXISTS
+
+
+def allow_foreground() -> None:
+    if os.name == "nt":
+        ctypes.windll.user32.AllowSetForegroundWindow(wintypes.DWORD(_ASFW_ANY))
 
 
 # Shown after the others, so that the first page of the menu holds what people need most.
@@ -220,8 +256,12 @@ class BackgroundController(QObject):
 
     def _update_hotkey_texts(self) -> None:
         self._window.shortcuts_page.show_state(self.hotkey_text, self.hotkey_ok)
-        self._window.drop_zone.set_hotkey(self.hotkey_text if self.hotkey_ok else "")
-        state = self.hotkey_text if self.hotkey_ok else self.tr("hotkey unavailable")
+        off = self.hotkey_text == OFF
+        self._window.drop_zone.set_hotkey(self.hotkey_text if self.hotkey_ok and not off else "")
+        if off:
+            state = self.tr("Orbit is off")
+        else:
+            state = self.hotkey_text if self.hotkey_ok else self.tr("hotkey unavailable")
         self.tray.setToolTip(f"Forma – {state}")
 
     def _notify(self, text: str) -> None:
@@ -235,6 +275,8 @@ class BackgroundController(QObject):
         self._window.showNormal()
         self._window.raise_()
         self._window.activateWindow()
+        if os.name == "nt":  # allowed when a second start has passed its right on
+            ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(int(self._window.winId())))
 
     # --- hotkey and menu ----------------------------------------------------
 
@@ -315,6 +357,25 @@ class BackgroundController(QObject):
         self._window.show_page("general")
         self.show_window()
 
+    def show_intro(self) -> WelcomeDialog | None:
+        """Once, at the first start: which key Forma reacts to, and that the user can change
+        it or turn it off. Shown even when Windows started Forma in the background."""
+        self._window.update_settings(intro_seen=True)
+        if self.hotkey_text == OFF or not self.hotkey_ok:
+            return None
+        self.show_window()
+        key = KeyStep(self.hotkey_text)
+        dialog = WelcomeDialog(self._window, [key])
+        key.change_requested.connect(dialog.accept)
+        key.change_requested.connect(self._open_shortcuts)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
+        return dialog
+
+    def _open_shortcuts(self) -> None:
+        self._window.show_page("shortcuts")
+        self.show_window()
+
     def _on_recording(self, active: bool) -> None:
         # Windows would deliver the registered combination to us, never to the key field.
         if active:
@@ -347,6 +408,15 @@ class BackgroundController(QObject):
     def _set_autostart(self, enabled: bool) -> None:
         try:
             set_autostart(enabled)
+        except AutostartBlocked:
+            logger.info("The startup task was switched off by the user")
+            self._notify(
+                self.tr(
+                    "Autostart was switched off in Windows. Switch Forma on in Settings → Apps → "
+                    "Startup."
+                )
+            )
+            self._window.general_page.autostart_box.setChecked(autostart_enabled())
         except OSError:
             logger.warning("Cannot change autostart", exc_info=True)
             self._notify(self.tr("Windows refused to change the autostart setting."))
@@ -359,6 +429,54 @@ class BackgroundController(QObject):
 
 
 # --- autostart (per user, off unless the user enables it) ------------------------
+#
+# The installed program uses the Run key of the user. A program from an MSIX package (the
+# Microsoft Store version) cannot: Windows keeps its registry writes inside the package.
+# It uses the startup task declared in packaging/msix/AppxManifest.xml instead, which
+# the user also sees and can switch off in Task Manager and Settings → Apps → Startup.
+
+STARTUP_TASK = "FormaStartup"
+_STARTUP_ACTIVATION = 1020  # ActivationKind.StartupTask
+
+
+class AutostartBlocked(OSError):
+    """The user switched the startup task off in Windows; only they can switch it on."""
+
+
+def is_packaged() -> bool:
+    """True when Forma runs from an MSIX package, i.e. it has a package identity."""
+    return paths.package_family() is not None
+
+
+def _run_winrt(make_operation):
+    import asyncio
+
+    async def wait():
+        return await make_operation()
+
+    return asyncio.run(wait())
+
+
+def _startup_task():
+    from winrt.windows.applicationmodel import StartupTask
+
+    return _run_winrt(lambda: StartupTask.get_async(STARTUP_TASK))
+
+
+def started_by_windows() -> bool:
+    """Started at sign-in: by the Run key (it adds the flag) or by the startup task."""
+    if BACKGROUND_FLAG in sys.argv[1:]:
+        return True
+    if not is_packaged():
+        return False
+    try:
+        from winrt.windows.applicationmodel import AppInstance
+
+        arguments = AppInstance.get_activated_event_args()
+        return arguments is not None and int(arguments.kind) == _STARTUP_ACTIVATION
+    except Exception:
+        logger.warning("Cannot tell how the package was started", exc_info=True)
+        return False
 
 
 def autostart_command() -> str:
@@ -371,6 +489,15 @@ def autostart_command() -> str:
 def autostart_enabled() -> bool:
     if os.name != "nt":
         return False
+    if is_packaged():
+        from winrt.windows.applicationmodel import StartupTaskState
+
+        try:
+            state = _startup_task().state
+        except OSError:
+            logger.warning("Cannot read the startup task", exc_info=True)
+            return False
+        return state in (StartupTaskState.ENABLED, StartupTaskState.ENABLED_BY_POLICY)
     import winreg
 
     try:
@@ -381,6 +508,17 @@ def autostart_enabled() -> bool:
 
 
 def set_autostart(enabled: bool) -> None:
+    if is_packaged():
+        from winrt.windows.applicationmodel import StartupTaskState
+
+        task = _startup_task()
+        if not enabled:
+            task.disable()
+            return
+        state = _run_winrt(task.request_enable_async)
+        if state not in (StartupTaskState.ENABLED, StartupTaskState.ENABLED_BY_POLICY):
+            raise AutostartBlocked(f"startup task: {state!r}")
+        return
     import winreg
 
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
