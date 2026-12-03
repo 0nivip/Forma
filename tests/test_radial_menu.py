@@ -438,6 +438,7 @@ def test_links_in_the_documents_exist():
     root = Path(__file__).parents[1]
     for path in (*root.glob("*.md"), *(root / "docs").glob("*.md")):
         text = path.read_text(encoding="utf-8")
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)  # planned pictures
         links = re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r'src="([^"]+)"', text)
         for link in links:
             if not link.startswith(("http", "#", "mailto:")):

@@ -16,6 +16,9 @@ Select files in Explorer, tap **Ctrl**, pick a format. Done.
 
 English · [Русский](README.ru.md)
 
+<!-- Demo: when docs/images/demo.gif exists, replace the next line with:
+<img src="docs/images/demo.gif" width="720" alt="Select files in Explorer, tap Ctrl, pick a format">
+-->
 <img src="docs/images/orbit.png" width="460" alt="Orbit, the radial menu of Forma">
 
 </div>
@@ -54,14 +57,42 @@ Details and limits: [docs/DETAILS.md](docs/DETAILS.md)
 2. Run it. No administrator rights are needed.
 3. Select some files in Explorer and tap **Ctrl**.
 
-Forma is not code-signed yet, so Windows may show *"Windows protected your PC"*. Compare the file
-with the `.sha256` file of the same [release](https://github.com/0nivip/Forma/releases), then choose
-*More info → Run anyway*. To remove Forma: *Settings → Apps → Forma → Uninstall*.
+Forma is not code-signed yet, so Windows may show *"Windows protected your PC"*. To check that the
+file is the real one, compare its checksum with the SHA-256 shown next to it on the
+[release page](https://github.com/0nivip/Forma/releases/latest):
+
+```powershell
+Get-FileHash "$env:USERPROFILE\Downloads\Forma-Setup.exe"
+```
+
+Then choose *More info → Run anyway*. To remove Forma: *Settings → Apps → Forma → Uninstall*.
+
+**Package managers** *(coming soon, not available yet)*:
+
+```powershell
+winget install 0nivip.Forma
+scoop bucket add 0nivip https://github.com/0nivip/scoop-bucket
+scoop install 0nivip/forma
+```
 
 <div align="center">
 <img src="docs/images/home.png" width="49%" alt="Home page">
 <img src="docs/images/settings.png" width="49%" alt="Settings page">
 </div>
+
+## Forma or an online converter?
+
+| | Forma | A typical online converter |
+|---|---|---|
+| Your files | stay on your computer | are uploaded to someone's server |
+| Without internet | works | does not work |
+| Many files at once | yes, no size limits of a service | often limited |
+| Account, ads, waiting queue | none | often |
+| Where it works | on Windows only | in any browser, on any system |
+| Unusual formats | the formats listed above | sometimes more |
+
+If you only need to convert one file on a phone, a website is fine. For private files, many files
+or regular work on Windows, Forma is made for you.
 
 ## Support
 
