@@ -9,7 +9,7 @@ param(
     [string]$IdentityName = "0nivip.FormaTest",
     [string]$Publisher = "CN=Forma Test",
     [string]$PublisherDisplayName = "0nivip",
-    [string]$DisplayName = "Forma File Converter",
+    [string]$DisplayName = "Forma: File Converter",  # as reserved in Partner Center
     [switch]$TestCertificate
 )
 $ErrorActionPreference = "Stop"
