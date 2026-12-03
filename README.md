@@ -16,10 +16,7 @@ Select files in Explorer, tap **Ctrl**, pick a format. Done.
 
 English · [Русский](README.ru.md)
 
-<!-- Demo: when docs/images/demo.gif exists, replace the next line with:
 <img src="docs/images/demo.gif" width="720" alt="Select files in Explorer, tap Ctrl, pick a format">
--->
-<img src="docs/images/orbit.png" width="460" alt="Orbit, the radial menu of Forma">
 
 </div>
 

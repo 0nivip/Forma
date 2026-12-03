@@ -12,10 +12,7 @@
 
 [English](README.md) · Русский
 
-<!-- Демо: когда появится docs/images/demo.gif, замените следующую строку на:
 <img src="docs/images/demo.gif" width="720" alt="Выделить файлы в Проводнике, нажать Ctrl, выбрать формат">
--->
-<img src="docs/images/orbit.png" width="460" alt="Орбита, круговое меню Forma">
 
 </div>
 
