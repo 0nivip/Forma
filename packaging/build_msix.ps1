@@ -49,6 +49,11 @@ if ($manifest -match "\{[A-Za-z]+\}") { throw "Unfilled value in the manifest: $
 # resources.pri: lets Windows pick the logo of the right size and scale.
 & $makepri createconfig /cf build\msix\priconfig.xml /dq en-US /o | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed" }
+# One package, not a bundle: every scale in one resources.pri, no resource packs.
+[xml]$config = Get-Content build\msix\priconfig.xml
+$packaging = $config.SelectSingleNode("//packaging")
+if ($packaging) { [void]$packaging.ParentNode.RemoveChild($packaging) }
+$config.Save("$PWD\build\msix\priconfig.xml")
 & $makepri new /pr $layout /cf build\msix\priconfig.xml /of "$layout\resources.pri" /o | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "makepri new failed" }
 
@@ -71,5 +76,9 @@ if ($TestCertificate) {
     if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
     Export-Certificate -Cert $cert -FilePath dist\msix\forma-test.cer | Out-Null
     Write-Host "Signed for testing. Trust dist\msix\forma-test.cer once (Trusted People, Local Machine)."
+}
+if ($IdentityName -eq "0nivip.FormaTest") {
+    Write-Warning ("Test identity: the Store accepts only the values from Partner Center " +
+        "(-IdentityName, -Publisher, -PublisherDisplayName).")
 }
 Write-Host $package

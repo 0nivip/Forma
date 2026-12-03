@@ -5,6 +5,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from fileconverter.infrastructure import paths
+
 logger = logging.getLogger(__name__)
 
 # The branch the sandbox was tested with. Others are refused before a document is opened.
@@ -33,8 +35,20 @@ def installed_libreoffice() -> LibreOffice | None:
     return office
 
 
+def office_possible() -> bool:
+    """False in the Microsoft Store (MSIX) version. Inside a package Windows makes the
+    sandbox a child of the package and gives it the package's own capability, with which it
+    could read Forma's settings and write into its data, FFmpeg included. Until the sandbox
+    is started from outside the package (github.com/0nivip/Forma/issues/3), Office files are
+    not opened there at all."""
+    return paths.package_family() is None
+
+
 def find_libreoffice() -> LibreOffice | None:
     """An installed LibreOffice that Forma can use."""
+    if not office_possible():
+        logger.info("Office files are not offered in the Microsoft Store version")
+        return None
     office = installed_libreoffice()
     if office is not None and not office.version.startswith(SUPPORTED_VERSION):
         logger.warning("LibreOffice %s is not supported", office.version)

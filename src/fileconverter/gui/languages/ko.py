@@ -260,6 +260,11 @@ TEXTS = {
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG 품질: 고품질 92, 균형 82, 작은 파일 65. 프리셋은 품질을 설정하며, 품질을 직접 바꾸면 ‘사용자 지정’으로 돌아갑니다.",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP 품질: 고품질 90, 균형 80, 작은 파일 60. 프리셋은 품질을 설정하며, 품질을 직접 바꾸면 ‘사용자 지정’으로 돌아갑니다.",
     # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "GitHub 버전",
+    "Not in the Microsoft Store version": "Microsoft Store 버전에는 없음",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Word, Excel, PowerPoint 파일에는 보호된 환경이 필요하지만 Microsoft Store 앱에서는 아직 작동하지 않습니다. GitHub 버전의 Forma는 변환할 수 있습니다.",
+    "Back": "이전",
+    "Next": "다음",
     "Off": "끄기",
     "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Orbit을 여는 키가 없으며 Forma는 키보드를 감지하지 않습니다. 이 창에서는 계속 파일을 변환할 수 있습니다.",
     "Orbit is off": "Orbit 꺼짐",

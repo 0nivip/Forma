@@ -260,6 +260,11 @@ TEXTS = {
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG-Qualität: hoch 92, ausgewogen 82, kleinere Datei 65. Ein Profil setzt die Qualität; eigene Änderungen wechseln zu „Eigenes“.",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP-Qualität: hoch 90, ausgewogen 80, kleinere Datei 60. Ein Profil setzt die Qualität; eigene Änderungen wechseln zu „Eigenes“.",
     # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "Version von GitHub",
+    "Not in the Microsoft Store version": "Nicht in der Microsoft Store-Version",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Word-, Excel- und PowerPoint-Dateien brauchen eine geschützte Umgebung, die in einer Microsoft Store-App noch nicht funktioniert. Die Version von Forma auf GitHub wandelt sie um.",
+    "Back": "Zurück",
+    "Next": "Weiter",
     "Off": "Aus",
     "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Keine Taste öffnet Orbit, und Forma beachtet die Tastatur nicht. Dateien lassen sich weiterhin in diesem Fenster umwandeln.",
     "Orbit is off": "Orbit ist aus",

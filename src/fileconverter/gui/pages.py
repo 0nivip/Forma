@@ -39,10 +39,11 @@ from fileconverter.gui.tap import TAP_KEYS
 from fileconverter.gui.wheel_paint import MARGIN, OUTER, PAGE_SIZE, paint_wheel, segment_at
 from fileconverter.gui.widgets import ComboBox, Segmented, Switch, heading, set_icon
 from fileconverter.infrastructure import engines, paths
-from fileconverter.infrastructure.libreoffice import SUPPORTED_VERSION
+from fileconverter.infrastructure.libreoffice import SUPPORTED_VERSION, office_possible
 from fileconverter.infrastructure.settings import Settings
 
 GITHUB_URL = "https://github.com/0nivip/Forma"
+RELEASES = f"{GITHUB_URL}/releases/latest"
 # Pages to support the project, e.g. ("Boosty", "https://..."). While there are none, the
 # button is hidden; with several, it opens a menu.
 SUPPORT_LINKS: tuple[tuple[str, str], ...] = (  # the same pages as in .github/FUNDING.yml
@@ -997,29 +998,33 @@ class EnginesPage(Page):
                 self.message,
             )
         )
+        self.office_possible = office_possible()
         site = QPushButton(self.tr("Website"))
         site.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl("https://www.libreoffice.org/download/"))
         )
         again = QPushButton(self.tr("Check again"))
         again.clicked.connect(self.changed)
+        self.github_button = QPushButton(self.tr("Version from GitHub"))
+        self.github_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(RELEASES)))
         office_row = QHBoxLayout()
         office_row.addWidget(heading("LibreOffice"))
         office_row.addStretch()
-        office_row.addWidget(site)
-        office_row.addWidget(again)
-        self.body.addWidget(
-            card(
-                office_row,
-                self.office_state,
-                muted(
-                    self.tr(
-                        "Word, Excel and PowerPoint files with their original layout. It runs in "
-                        "a sandbox without network and without access to your files."
-                    )
-                ),
+        if self.office_possible:
+            office_row.addWidget(site)
+            office_row.addWidget(again)
+            about_office = self.tr(
+                "Word, Excel and PowerPoint files with their original layout. It runs in "
+                "a sandbox without network and without access to your files."
             )
-        )
+        else:  # the Microsoft Store version, see libreoffice.office_possible()
+            office_row.addWidget(self.github_button)
+            about_office = self.tr(
+                "Word, Excel and PowerPoint files need a protected environment that does not "
+                "work inside a Microsoft Store app yet. The version of Forma from GitHub "
+                "converts them."
+            )
+        self.body.addWidget(card(office_row, self.office_state, muted(about_office)))
         self.body.addStretch()
         self.install_button.clicked.connect(self.install)
         self.cancel_button.clicked.connect(self.cancel)
@@ -1033,6 +1038,8 @@ class EnginesPage(Page):
             missing = self.tr("Version {0} is not supported, {1}x is needed.").format(
                 office_found, SUPPORTED_VERSION
             )
+        if not self.office_possible:
+            missing = self.tr("Not in the Microsoft Store version")
         self._set(self.office_state, office, missing)
         own = engines.ffmpeg_dir().exists()
         self.install_button.setVisible(not ffmpeg and self._task is None)

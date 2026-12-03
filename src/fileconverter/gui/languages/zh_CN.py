@@ -260,6 +260,11 @@ TEXTS = {
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG 质量：高 92，均衡 82，较小文件 65。选择预设会设置质量；自行更改质量则切换回“自定义”。",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP 质量：高 90，均衡 80，较小文件 60。选择预设会设置质量；自行更改质量则切换回“自定义”。",
     # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "GitHub 版本",
+    "Not in the Microsoft Store version": "Microsoft Store 版本中不提供",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Word、Excel 和 PowerPoint 文件需要受保护的环境，而它在 Microsoft Store 应用中暂时无法运行。GitHub 上的 Forma 版本可以转换这些文件。",
+    "Back": "上一步",
+    "Next": "下一步",
     "Off": "关闭",
     "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "没有按键会打开 Orbit，Forma 也不会监听键盘。仍可在此窗口中转换文件。",
     "Orbit is off": "Orbit 已关闭",

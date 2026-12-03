@@ -426,6 +426,11 @@ TEXTS = {
         "«Качество», а ручное изменение возвращает «Свой»."
     ),
     # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "Версия с GitHub",
+    "Not in the Microsoft Store version": "Нет в версии из Microsoft Store",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Файлам Word, Excel и PowerPoint нужна защищённая среда, которая пока не работает внутри приложения из Microsoft Store. Их конвертирует версия Forma с GitHub.",
+    "Back": "Назад",
+    "Next": "Далее",
     "Off": "Выключено",
     "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Ни одна клавиша не открывает Орбиту, и Forma не следит за клавиатурой. Конвертировать файлы можно в этом окне.",
     "Orbit is off": "Орбита выключена",

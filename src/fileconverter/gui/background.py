@@ -5,6 +5,7 @@ import ctypes
 import logging
 import os
 import sys
+import time
 from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
@@ -22,6 +23,7 @@ from fileconverter.gui.main_window import MainWindow
 from fileconverter.gui.profiles import PRESET, WheelConfig, wheel_items
 from fileconverter.gui.radial_menu import RadialMenu, cursor_position, left_button_down
 from fileconverter.gui.tap import TAP_KEYS
+from fileconverter.gui.welcome import KeyStep, WelcomeDialog
 from fileconverter.infrastructure import explorer, paths
 
 logger = logging.getLogger(__name__)
@@ -53,17 +55,40 @@ class SingleInstance(QObject):
         self._mutex = None
 
     def acquire(self) -> bool:
-        socket = QLocalSocket()
-        socket.connectToServer(self._name)
-        if socket.waitForConnected(500):
-            socket.disconnectFromServer()
+        """True for the first program. The named mutex decides: Windows creates it
+        atomically, so of two programs started at the same moment exactly one gets it. A
+        later one asks the first to show its window and returns False."""
+        self._mutex, existed = _create_mutex(self._name)
+        if existed:
+            self._release_mutex()
+            self._wake_first()
             return False
         for server, name in ((self._server, self._name), (self._quit_server, self._quit_name)):
             QLocalServer.removeServer(name)
             if not server.listen(name):
                 logger.warning("Cannot listen for other instances: %s", server.errorString())
-        self._mutex = _create_mutex(self._name)
         return True
+
+    def _wake_first(self) -> None:
+        # Windows lets only the program the user has just started take the foreground.
+        # This one gives that right away, so the first program can bring its window up.
+        allow_foreground()
+        deadline = time.monotonic() + WAKE_TIMEOUT_S  # the first may still be starting
+        while True:
+            socket = QLocalSocket()
+            socket.connectToServer(self._name)
+            if socket.waitForConnected(100):
+                socket.disconnectFromServer()
+                return
+            if time.monotonic() > deadline:
+                logger.warning("The running program did not answer")
+                return
+            time.sleep(0.1)
+
+    def _release_mutex(self) -> None:
+        if self._mutex:
+            ctypes.windll.kernel32.CloseHandle(self._mutex)
+            self._mutex = None
 
     @property
     def _quit_name(self) -> str:
@@ -88,19 +113,30 @@ class SingleInstance(QObject):
     def close(self) -> None:
         self._server.close()
         self._quit_server.close()
-        if self._mutex:
-            ctypes.windll.kernel32.CloseHandle(self._mutex)
-            self._mutex = None
+        self._release_mutex()
+
+
+WAKE_TIMEOUT_S = 5.0
+_ERROR_ALREADY_EXISTS = 183
+_ASFW_ANY = 0xFFFFFFFF
 
 
 def _create_mutex(name: str):
-    """Tells the installer that Forma is running. It exists exactly as long as the process."""
+    """(handle, existed). The mutex also tells the installer that Forma is running; it
+    exists exactly as long as a process that holds it."""
     if os.name != "nt":
-        return None
-    kernel32 = ctypes.windll.kernel32
+        return None, False
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = wintypes.HANDLE
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    return kernel32.CreateMutexW(None, False, name)
+    kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    ctypes.windll.kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.CreateMutexW(None, False, name)
+    return handle, ctypes.get_last_error() == _ERROR_ALREADY_EXISTS
+
+
+def allow_foreground() -> None:
+    if os.name == "nt":
+        ctypes.windll.user32.AllowSetForegroundWindow(wintypes.DWORD(_ASFW_ANY))
 
 
 # Shown after the others, so that the first page of the menu holds what people need most.
@@ -239,6 +275,8 @@ class BackgroundController(QObject):
         self._window.showNormal()
         self._window.raise_()
         self._window.activateWindow()
+        if os.name == "nt":  # allowed when a second start has passed its right on
+            ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(int(self._window.winId())))
 
     # --- hotkey and menu ----------------------------------------------------
 
@@ -319,31 +357,20 @@ class BackgroundController(QObject):
         self._window.show_page("general")
         self.show_window()
 
-    def show_intro(self) -> QMessageBox | None:
+    def show_intro(self) -> WelcomeDialog | None:
         """Once, at the first start: which key Forma reacts to, and that the user can change
         it or turn it off. Shown even when Windows started Forma in the background."""
         self._window.update_settings(intro_seen=True)
         if self.hotkey_text == OFF or not self.hotkey_ok:
             return None
         self.show_window()
-        box = QMessageBox(self._window)
-        box.setWindowTitle("Forma")
-        box.setIcon(QMessageBox.Icon.Information)
-        box.setText(self.tr("{0} opens Orbit.").format(self.hotkey_text))
-        box.setInformativeText(
-            self.tr(
-                "Select files in File Explorer and press {0}: Orbit opens at the mouse pointer "
-                "with the formats these files can become. Forma reacts only to this key and does "
-                "not record or send anything you type. You can choose another key or turn it off "
-                "at any time under Shortcuts."
-            ).format(self.hotkey_text)
-        )
-        box.addButton(self.tr("Got it"), QMessageBox.ButtonRole.AcceptRole)
-        change = box.addButton(self.tr("Change or turn off"), QMessageBox.ButtonRole.ActionRole)
-        box.buttonClicked.connect(lambda button: button is change and self._open_shortcuts())
-        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        box.open()
-        return box
+        key = KeyStep(self.hotkey_text)
+        dialog = WelcomeDialog(self._window, [key])
+        key.change_requested.connect(dialog.accept)
+        key.change_requested.connect(self._open_shortcuts)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
+        return dialog
 
     def _open_shortcuts(self) -> None:
         self._window.show_page("shortcuts")

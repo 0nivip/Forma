@@ -260,6 +260,11 @@ TEXTS = {
     "JPEG quality: High 92, Balanced 82, Smaller file 65. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "JPEG の品質：高 92、バランス 82、小さいファイル 65。プリセットは品質を設定します。品質を変えると「カスタム」に戻ります。",
     "WEBP quality: High 90, Balanced 80, Smaller file 60. Choosing a preset sets Quality; changing Quality yourself switches back to Custom.": "WEBP の品質：高 90、バランス 80、小さいファイル 60。プリセットは品質を設定します。品質を変えると「カスタム」に戻ります。",
     # MSIX: key switched off, first start, startup task
+    "Version from GitHub": "GitHub 版",
+    "Not in the Microsoft Store version": "Microsoft Store 版にはありません",
+    "Word, Excel and PowerPoint files need a protected environment that does not work inside a Microsoft Store app yet. The version of Forma from GitHub converts them.": "Word、Excel、PowerPoint のファイルには保護された環境が必要ですが、Microsoft Store のアプリではまだ動作しません。GitHub 版の Forma なら変換できます。",
+    "Back": "戻る",
+    "Next": "次へ",
     "Off": "オフ",
     "No key opens Orbit, and Forma does not listen to the keyboard. Files can still be converted in this window.": "Orbit を開くキーはなく、Forma はキーボードを監視しません。このウィンドウでは引き続き変換できます。",
     "Orbit is off": "Orbit はオフ",

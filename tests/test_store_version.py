@@ -5,10 +5,12 @@ import sys
 import types
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QLabel, QWidget
 
-from fileconverter.gui import background, hotkey
+from fileconverter.gui import background, hotkey, i18n, theme
+from fileconverter.gui.languages import LANGUAGES
 from fileconverter.gui.main_window import MainWindow
+from fileconverter.gui.welcome import OrbitPicture, Step, WelcomeDialog
 from fileconverter.infrastructure.settings import Settings, SettingsStore
 
 
@@ -82,22 +84,28 @@ def test_off_is_kept_after_a_restart(monkeypatch, qtbot, registry, store):
 # --- the first start explains the key ------------------------------------------------
 
 
+def body_text(dialog):
+    step = dialog.steps[dialog.pages.currentIndex()]
+    return " ".join(label.text() for label in step.findChildren(QLabel))
+
+
 def test_the_first_start_explains_the_key_once(controller, window, store, qtbot):
     assert not window.settings.intro_seen
-    box = controller.show_intro()
-    assert isinstance(box, QMessageBox) and box.isVisible() and window.isVisible()
-    assert "Ctrl" in box.text() and "does not record" in box.informativeText()
+    dialog = controller.show_intro()
+    assert isinstance(dialog, WelcomeDialog) and dialog.isVisible() and window.isVisible()
+    assert dialog.title.text() == "Ctrl opens Orbit."
+    assert "does not record" in body_text(dialog)
     assert store.load().intro_seen
-    change = next(b for b in box.buttons() if b.text() == "Change or turn off")
-    change.click()
-    assert window.nav["shortcuts"].isChecked()
+    assert dialog.next_button.text() == "Got it" and not dialog.back_button.isVisible()
+    dialog.steps[0].change_button.click()
+    assert window.nav["shortcuts"].isChecked() and not dialog.isVisible()
 
 
 def test_got_it_only_closes(controller, window):
-    box = controller.show_intro()
+    dialog = controller.show_intro()
     window.show_page("general")
-    next(b for b in box.buttons() if b.text() == "Got it").click()
-    assert window.nav["general"].isChecked() and not box.isVisible()
+    dialog.next_button.click()
+    assert window.nav["general"].isChecked() and not dialog.isVisible()
 
 
 def test_nothing_to_explain_when_the_key_is_off(controller, window, store):
@@ -106,16 +114,68 @@ def test_nothing_to_explain_when_the_key_is_off(controller, window, store):
     assert store.load().intro_seen and not window.isVisible()
 
 
-def test_the_intro_is_translated(qtbot, controller, window):
-    from fileconverter.gui import i18n
-
+@pytest.mark.parametrize("code", list(LANGUAGES))
+def test_the_intro_is_in_the_language_of_the_user(qtbot, controller, window, code):
     try:
-        i18n.install("ru")
-        box = controller.show_intro()
-        assert box.text() == "Ctrl открывает Орбиту."
-        assert "не записывает" in box.informativeText()
+        i18n.install(code)
+        texts = LANGUAGES[code][1]
+        dialog = controller.show_intro()
+        assert dialog.title.text() == texts.get("{0} opens Orbit.", "{0} opens Orbit.").format(
+            "Ctrl"
+        )
+        intro = next(s for s in LANGUAGES["ru"][1] if s.startswith("Select files in File Ex"))
+        assert body_text(dialog) == texts.get(intro, intro).format("Ctrl")
+        assert dialog.next_button.text() == texts.get("Got it", "Got it")
+        change = texts.get("Change or turn off", "Change or turn off")
+        assert dialog.steps[0].change_button.text() == change
     finally:
         i18n.uninstall()
+
+
+def brightness(widget) -> float:
+    image = widget.grab().toImage()
+    colors = [
+        image.pixelColor(x, y)
+        for x in range(0, image.width(), 7)
+        for y in range(0, image.height(), 7)
+    ]
+    return sum(color.lightnessF() for color in colors) / len(colors)
+
+
+def test_the_intro_follows_the_theme(qapp, controller):
+    before = qapp.styleSheet(), qapp.palette(), qapp.style().name()
+    try:
+        theme.apply(qapp, "black", "red")
+        dark = controller.show_intro()
+        dark_value = brightness(dark.findChild(QWidget, "panel"))
+        dark_picture = brightness(dark.findChild(OrbitPicture))
+        theme.apply(qapp, "light", "red")
+        light = controller.show_intro()
+        assert brightness(light.findChild(QWidget, "panel")) > dark_value + 0.4
+        # The picture reads the colours when it is painted: light hub in the light theme.
+        assert brightness(light.findChild(OrbitPicture)) > dark_picture + 0.2
+    finally:  # the other tests run without the style sheet
+        theme.choose(theme.DEFAULT_BASE, theme.DEFAULT_ACCENT)
+        qapp.setStyleSheet(before[0])
+        qapp.setPalette(before[1])
+        qapp.setStyle(before[2])
+
+
+def test_a_later_step_gets_back_and_next(qtbot, window):
+    first, second = Step("First"), Step("Second")
+    dialog = WelcomeDialog(window, [first, second])
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert dialog.title.text() == "First" and dialog.next_button.text() == "Next"
+    assert not dialog.back_button.isVisible()
+    dialog.next_button.click()
+    assert dialog.title.text() == "Second" and dialog.next_button.text() == "Got it"
+    assert dialog.back_button.isVisible()
+    dialog.back_button.click()
+    assert dialog.title.text() == "First"
+    dialog.next_button.click()
+    dialog.next_button.click()
+    assert dialog.result() == WelcomeDialog.DialogCode.Accepted
 
 
 # --- autostart: Run key for the installed program, startup task in the package --------
@@ -232,3 +292,65 @@ def test_the_startup_task_id_matches_the_manifest():
 
     manifest = Path(__file__).parents[1] / "packaging" / "msix" / "AppxManifest.xml"
     assert f'TaskId="{background.STARTUP_TASK}"' in manifest.read_text(encoding="utf-8")
+
+
+# --- no Office files in the Microsoft Store version -----------------------------------
+
+
+def test_the_package_never_uses_libreoffice(monkeypatch):
+    from fileconverter.infrastructure import libreoffice, paths
+
+    installed = libreoffice.LibreOffice(paths.Path("C:/LibreOffice/program"), "26.8.3.1")
+    monkeypatch.setattr(libreoffice, "installed_libreoffice", lambda: installed)
+    assert libreoffice.find_libreoffice() is installed
+    monkeypatch.setattr(paths, "package_family", lambda: "0nivip.Forma_abc")
+    assert not libreoffice.office_possible()
+    assert libreoffice.find_libreoffice() is None
+
+
+def test_the_engines_page_of_the_package_points_to_github(monkeypatch, qtbot, registry, store):
+    from fileconverter.gui import pages
+    from fileconverter.infrastructure import paths
+
+    monkeypatch.setattr(paths, "package_family", lambda: "0nivip.Forma_abc")
+    window = MainWindow(registry, store)
+    qtbot.addWidget(window)
+    page = window.engines_page
+    page.show_state("8.1", None, "26.8.3.1")  # LibreOffice is installed, but not used
+    assert page.office_state.text() == "Not in the Microsoft Store version"
+    texts = {button.text() for button in page.findChildren(pages.QPushButton)}
+    assert "Version from GitHub" in texts and not {"Website", "Check again"} & texts
+    assert "Microsoft Store app" in " ".join(label.text() for label in page.findChildren(QLabel))
+    opened = []
+    monkeypatch.setattr(
+        pages.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())
+    )
+    page.github_button.click()
+    assert opened == ["https://github.com/0nivip/Forma/releases/latest"]
+
+
+def test_the_engines_page_of_the_installed_program_is_unchanged(qtbot, registry, store):
+    window = MainWindow(registry, store)
+    qtbot.addWidget(window)
+    page = window.engines_page
+    page.show_state("8.1", "26.8.3.1", "26.8.3.1")
+    assert page.office_state.text() == "Ready: 26.8.3.1"
+    assert page.github_button.parent() is None or not page.github_button.isVisibleTo(page)
+
+
+@pytest.mark.parametrize("base", ["black", "light"])
+def test_the_shadow_of_the_intro_fades_out_inside_the_window(qapp, controller, base):
+    """A shadow cut off by the window shows as a grey frame on light backgrounds."""
+    before = qapp.styleSheet(), qapp.palette(), qapp.style().name()
+    try:
+        theme.apply(qapp, base, "red")
+        image = controller.show_intro().grab().toImage()
+        width, height = image.width(), image.height()
+        edge = [(x, y) for x in range(width) for y in (0, height - 1)]
+        edge += [(x, y) for y in range(height) for x in (0, width - 1)]
+        assert max(image.pixelColor(x, y).alpha() for x, y in edge) == 0
+    finally:
+        theme.choose(theme.DEFAULT_BASE, theme.DEFAULT_ACCENT)
+        qapp.setStyleSheet(before[0])
+        qapp.setPalette(before[1])
+        qapp.setStyle(before[2])
