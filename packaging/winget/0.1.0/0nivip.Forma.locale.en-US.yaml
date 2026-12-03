@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: 0nivip.Forma
 PackageVersion: 0.1.0
 PackageLocale: en-US
@@ -7,7 +7,7 @@ PublisherUrl: https://github.com/0nivip
 PublisherSupportUrl: https://github.com/0nivip/Forma/issues
 Author: 0nivip
 PackageName: Forma
-PackageUrl: https://github.com/0nivip/Forma
+PackageUrl: https://0nivip.github.io/forma/
 License: PolyForm Noncommercial 1.0.0
 LicenseUrl: https://github.com/0nivip/Forma/blob/main/LICENSE.md
 Copyright: Copyright 2026 0nivip
@@ -31,4 +31,4 @@ Tags:
 - avif
 ReleaseNotesUrl: https://github.com/0nivip/Forma/releases/tag/v0.1.0
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0

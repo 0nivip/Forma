@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 PackageIdentifier: 0nivip.Forma
 PackageVersion: 0.1.0
 InstallerLocale: en-US
@@ -23,4 +23,4 @@ Installers:
   InstallerUrl: https://github.com/0nivip/Forma/releases/download/v0.1.0/Forma-Setup.exe
   InstallerSha256: D2AEB7D256B297E36BD04F2C6DC6D3D0175985B1DA9C390C602A8EFA039A32F1
 ManifestType: installer
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
