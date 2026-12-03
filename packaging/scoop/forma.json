@@ -1,0 +1,38 @@
+{
+    "version": "0.1.0",
+    "description": "Offline file converter for Windows: images, PDF, documents, video, audio. Private, no uploads.",
+    "homepage": "https://github.com/0nivip/Forma",
+    "license": {
+        "identifier": "PolyForm-Noncommercial-1.0.0",
+        "url": "https://github.com/0nivip/Forma/blob/main/LICENSE.md"
+    },
+    "notes": [
+        "Video and audio need FFmpeg: Forma offers to install it on its Engines page.",
+        "Settings are kept in %APPDATA%\\FileConverter, so they survive updates."
+    ],
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/0nivip/Forma/releases/download/v0.1.0/Forma-Setup.exe",
+            "hash": "d2aeb7d256b297e36bd04f2c6dc6d3d0175985b1da9c390c602a8efa039a32f1"
+        }
+    },
+    "innosetup": true,
+    "pre_install": "Get-Process Forma -ErrorAction SilentlyContinue | Where-Object { $_.Path -like \"$(appdir forma $global)\\*\" } | ForEach-Object { Start-Process $_.Path -ArgumentList '--quit' -Wait }",
+    "pre_uninstall": "if (Test-Path \"$dir\\Forma.exe\") { Start-Process \"$dir\\Forma.exe\" -ArgumentList '--quit' -Wait }",
+    "shortcuts": [
+        [
+            "Forma.exe",
+            "Forma"
+        ]
+    ],
+    "checkver": {
+        "github": "https://github.com/0nivip/Forma"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/0nivip/Forma/releases/download/v$version/Forma-Setup.exe"
+            }
+        }
+    }
+}
