@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 TAP_KEYS = {"Ctrl": 0x11, "Shift": 0x10}
 MAX_TAP_S = 0.35
 SETTLE_MS = (150, 450, 900)  # a new Explorer window needs a while to come in front
+# While a window of Forma itself is in front, what is in front is also looked at this
+# often: Windows does not always report the switch away from it (seen after a restart,
+# when the new main window had just been activated), and the key would stay deaf.
+OWN_WINDOW_CHECK_MS = 500
 _WM_INPUT, _RID_INPUT, _RIM_TYPEKEYBOARD = 0x00FF, 0x10000003, 1
 _RIDEV_REMOVE, _RIDEV_INPUTSINK = 0x1, 0x100
 _EVENT_SYSTEM_FOREGROUND = 0x0003
@@ -103,6 +107,9 @@ class TapTrigger(QAbstractNativeEventFilter):
         self._settle.setSingleShot(True)
         self._settle.timeout.connect(self._check_again)
         self._checks = 0
+        self._watch = QTimer()  # only while a window of Forma is in front
+        self._watch.setInterval(OWN_WINDOW_CHECK_MS)
+        self._watch.timeout.connect(self._listen_if_explorer)
 
     def start(self, name: str) -> bool:
         self.stop()
@@ -125,7 +132,7 @@ class TapTrigger(QAbstractNativeEventFilter):
             wintypes.DWORD,
             wintypes.DWORD,
         )
-        self._on_foreground = proto(lambda hook, event, hwnd, *rest: self._foreground_changed(hwnd))
+        self._on_foreground = proto(lambda hook, event, hwnd, *rest: self._on_event(hwnd))
         user32.SetWinEventHook.restype = wintypes.HANDLE
         event = _EVENT_SYSTEM_FOREGROUND
         self._hook = user32.SetWinEventHook(event, event, None, self._on_foreground, 0, 0, 0)
@@ -143,12 +150,20 @@ class TapTrigger(QAbstractNativeEventFilter):
             user32.UnhookWinEvent(self._hook)
         self._hook = None
         self._settle.stop()
+        self._watch.stop()
         self._listen(False)
         if self._window is not None:
             QCoreApplication.instance().removeNativeEventFilter(self)
             self._window.destroy()
         self._window = None
         self._detector = None
+
+    def _on_event(self, hwnd: int | None) -> None:
+        # Called by Windows through ctypes, which would print an error and drop it.
+        try:
+            self._foreground_changed(hwnd)
+        except Exception:
+            logger.exception("Handling a change of the foreground window failed")
 
     def _foreground_changed(self, hwnd: int | None) -> None:
         # The event comes before the window really is in front, so its own handle counts now,
@@ -164,7 +179,13 @@ class TapTrigger(QAbstractNativeEventFilter):
             self._settle.start(SETTLE_MS[self._checks])
 
     def _listen_if_explorer(self) -> None:
-        self._listen(explorer.is_explorer(explorer.foreground_window()))
+        hwnd = explorer.foreground_window()
+        self._listen(explorer.is_explorer(hwnd))
+        if self._window is not None and _is_own(hwnd):
+            if not self._watch.isActive():
+                self._watch.start()
+        else:
+            self._watch.stop()
 
     def _listen(self, on: bool) -> None:
         if on == self._listening or self._window is None:
@@ -208,6 +229,17 @@ class TapTrigger(QAbstractNativeEventFilter):
             data.key, not data.flags & 1, time.monotonic(), _left_down(), _clicked
         ):
             self._callback()
+
+
+def _is_own(hwnd: int) -> bool:
+    """Whether the window belongs to this program."""
+    if not hwnd:
+        return False
+    user32 = ctypes.WinDLL("user32")
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    pid = wintypes.DWORD(0)
+    user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return pid.value == os.getpid()
 
 
 def _left_down() -> bool:
