@@ -8,7 +8,11 @@
 
 Select files in Explorer, tap **Ctrl**, pick a format. Done.
 
+<a href="https://apps.microsoft.com/detail/9P2K8Q14STX6?referrer=appbadge&mode=direct"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/microsoft-store-en-us-light.svg"><img src="docs/images/microsoft-store-en-us-dark.svg" width="200" alt="Download from the Microsoft Store"></picture></a>
+
 [![Download for Windows](https://img.shields.io/badge/Download-for%20Windows-e11d2e?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyLjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTEyIDR2MTFtLTUtNSA1IDUgNS01TTUgMjBoMTQiLz48L3N2Zz4=)](https://github.com/0nivip/Forma/releases/latest/download/Forma-Setup.exe)
+
+<sub>The Store version converts everything except Office files with their original layout.</sub>
 
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-8f101c)](LICENSE.md)
 [![Latest release](https://img.shields.io/github/v/release/0nivip/Forma?color=8f101c&label=version)](https://github.com/0nivip/Forma/releases)
@@ -48,6 +52,16 @@ English · [Русский](README.ru.md)
 Details and limits: [docs/DETAILS.md](docs/DETAILS.md)
 
 ## Install
+
+**Microsoft Store** *(recommended: no Windows warning, updates by the Store)*: [Forma: File Converter](https://apps.microsoft.com/detail/9P2K8Q14STX6?referrer=appbadge&mode=direct), or in a terminal:
+
+```powershell
+winget install 9P2K8Q14STX6
+```
+
+The Store version does not convert Word, Excel and PowerPoint files with their original layout ([why](https://github.com/0nivip/Forma/issues/3)); everything else is the same. Install only one of the two versions.
+
+**Installer from GitHub** *(all formats, including Office files through LibreOffice)*:
 
 1. Download **[Forma-Setup.exe](https://github.com/0nivip/Forma/releases/latest/download/Forma-Setup.exe)**
    (Windows 10 version 1809 or newer, 64-bit).

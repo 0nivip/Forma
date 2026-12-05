@@ -8,7 +8,11 @@
 
 Выделите файлы в Проводнике, нажмите **Ctrl**, выберите формат. Готово.
 
+<a href="https://apps.microsoft.com/detail/9P2K8Q14STX6?referrer=appbadge&mode=direct"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/microsoft-store-ru-light.svg"><img src="docs/images/microsoft-store-ru-dark.svg" width="200" alt="Скачать из Microsoft Store"></picture></a>
+
 [![Скачать для Windows](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-%D0%B4%D0%BB%D1%8F%20Windows-e11d2e?style=for-the-badge)](https://github.com/0nivip/Forma/releases/latest/download/Forma-Setup.exe)
+
+<sub>Версия из Store конвертирует всё, кроме файлов Office с исходной вёрсткой.</sub>
 
 [English](README.md) · Русский
 
@@ -44,6 +48,16 @@
 Подробности и ограничения (на английском): [docs/DETAILS.md](docs/DETAILS.md)
 
 ## Установка
+
+**Microsoft Store** *(рекомендуется: без предупреждения Windows, обновления через Store)*: [Forma: File Converter](https://apps.microsoft.com/detail/9P2K8Q14STX6?referrer=appbadge&mode=direct), или в терминале:
+
+```powershell
+winget install 9P2K8Q14STX6
+```
+
+Версия из Store не конвертирует файлы Word, Excel и PowerPoint с исходной вёрсткой ([почему](https://github.com/0nivip/Forma/issues/3)); всё остальное — так же. Ставьте только одну из двух версий.
+
+**Установщик с GitHub** *(все форматы, включая Office через LibreOffice)*:
 
 1. Скачайте **[Forma-Setup.exe](https://github.com/0nivip/Forma/releases/latest/download/Forma-Setup.exe)**
    (Windows 10 версии 1809 или новее, 64 бита).
